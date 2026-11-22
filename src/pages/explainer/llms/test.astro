@@ -1,0 +1,3083 @@
+---
+// The "Token to Logit" explainer: the reference page's levels 0
+// to 3 rewritten as an article, its figures redrawn in the site theme, and the
+// animated clips placed where they explain something. Clips are produced in
+// ~/projects/personal/explainers and copied to public/explainers/<slug>/ by its
+// bin/publish. Listed among the writeups through src/data/writeups.ts.
+//
+// llama.cpp names were checked against upstream master 94f3af3d0 (2026-11-22): the
+// article uses llama_process / llama_batch_ext, not the deprecated
+// llama_decode / llama_encode / llama_batch_get_one.
+import { Code } from 'astro:components';
+import ProseLayout from '../../../layouts/ProseLayout.astro';
+import ExplainerVideo from '../../../components/ExplainerVideo.astro';
+import Callout from '../../../components/Callout.astro';
+import TerminalBlock from '../../../components/TerminalBlock.astro';
+
+const VOCAB = ['<s>', 'the', 'cat', 'sat', 'on', 'mat', 'dog', 'ran', '.', '</s>'];
+
+// Rows of Pico's embedding table that the reference page prints (4 of 10).
+const E_ROWS = [
+  { id: 1, piece: 'the', v: [0.2, 0.2, 0.2, -0.7, -0.1, -0.2, 0.4, 1.0] },
+  { id: 2, piece: 'cat', v: [0.9, 0.1, -0.1, -0.5, -0.9, -0.9, -0.1, -0.4] },
+  { id: 3, piece: 'sat', v: [-0.2, 0.8, 0.1, 0.1, -0.5, -1.0, -0.3, -0.7] },
+  { id: 4, piece: 'on', v: [0.0, 1.0, 0.3, -0.6, 0.8, 0.6, 0.5, 0.8] },
+];
+const PROMPT = E_ROWS.slice(0, 3);
+const fmt = (x: number) => x.toFixed(1).replace('-', '−');
+
+// Level 2: token 2 ("sat") through Pico's block, as printed by the reference page.
+const BLOCK = {
+  x: [-0.2, 0.8, 0.1, 0.1, -0.5, -1.0, -0.3, -0.7],
+  xHat: [-0.356, 1.423, 0.178, 0.178, -0.889, -1.778, -0.533, -1.245],
+  a: [0.17, 0.156, 0.095, -0.07, 0.897, 0.607, 0.876, -0.7],
+  x1: [-0.03, 0.956, 0.195, 0.03, 0.397, -0.393, 0.576, -1.4],
+  x1Hat: [-0.045, 1.434, 0.293, 0.046, 0.595, -0.589, 0.864, -2.099],
+  f: [0.032, -0.581, 0.453, -0.215, -0.256, 0.788, -1.073, -0.507],
+  x2: [0.002, 0.375, 0.648, -0.185, 0.141, 0.395, -0.496, -1.908],
+};
+const NORMS = [
+  { piece: 'the', pos: 0, ms: '0.228', scale: '2.097', v: [0.419, 0.419, 0.419, -1.468, -0.21, -0.419, 0.839, 2.097] },
+  { piece: 'cat', pos: 1, ms: '0.359', scale: '1.670', v: [1.503, 0.167, -0.167, -0.835, -1.503, -1.503, -0.167, -0.668] },
+  { piece: 'sat', pos: 2, ms: '0.316', scale: '1.778', v: BLOCK.xHat },
+];
+const f3 = (x: number) => x.toFixed(3).replace('-', '−');
+
+// Level 3: attention in Pico, as printed by the reference page. Head 0 is followed in full.
+const WQ = [
+  [0.1, -0.5, 0.4, 0.3], [0.2, -0.3, -0.3, 0.5], [-0.3, 0.5, -0.1, 0.3], [-0.5, 0.5, -0.6, 0.3],
+  [-0.4, 0.2, -0.1, -0.5], [0.1, 0.3, -0.5, -0.2], [0.5, 0.3, 0.4, 0.2], [-0.5, -0.1, 0.4, -0.4],
+];
+const WKV = [
+  [0.6, -0.3, -0.5, -0.4], [-0.6, 0.1, 0.0, 0.0], [-0.6, -0.4, -0.3, 0.5], [0.0, 0.6, -0.1, 0.0],
+  [-0.3, -0.1, -0.1, 0.0], [0.1, 0.4, 0.4, -0.2], [-0.1, 0.0, 0.1, -0.3], [-0.1, -0.5, -0.6, 0.2],
+];
+const QKV = [
+  { piece: 'the', q0: [0.147, -0.985], q1: [2.285, -0.461], k: [-0.524, -2.327], v: [-1.509, 0.294] },
+  { piece: 'cat', q0: [1.352, -2.037], q1: [1.636, 1.519], k: [1.286, -0.985], v: [-0.685, -0.467] },
+  { piece: 'sat', q0: [0.64, -0.818], q1: [-0.427, 1.903], k: [-0.907, 0.285], v: [0.178, 0.498] },
+];
+const ANGLES = [
+  ['0', '0', '1.000', '0.000'], ['1', '1', '0.540', '0.841'], ['2', '2', '−0.416', '0.909'], ['3', '3', '−0.990', '0.141'],
+];
+const ROTATED = [
+  { piece: 'the', q: [0.147, -0.985], k: [-0.524, -2.327] },
+  { piece: 'cat', q: [2.445, 0.037], k: [1.523, 0.55] },
+  { piece: 'sat', q: [0.477, 0.922], k: [0.119, -0.943] },
+];
+const SCORES = [[1.567, -0.225, 0.669], [-0.968, 2.648, 0.18], [-1.695, 0.873, -0.575]];
+const PROBS = [[1, 0, 0], [0.026, 0.974, 0], [0.058, 0.762, 0.179]];
+const HEAD0_OUT = [[-1.509, 0.294], [-0.706, -0.448], [-0.578, -0.25]];
+const MERGED = [-0.578, -0.25, -1.277, 0.315, -0.192, 0.158, 0.106, 0.169];
+const WO = [
+  [0.4, 0.2, -0.6, -0.1, -0.1, 0.0, -0.4, 0.1], [-0.5, -0.3, -0.2, 0.5, -0.5, 0.3, -0.4, 0.1],
+  [-0.1, 0.0, 0.3, -0.1, -0.5, -0.5, -0.5, 0.4], [0.2, 0.6, 0.2, -0.6, 0.2, 0.3, 0.3, 0.0],
+  [-0.2, -0.1, 0.4, -0.3, 0.0, 0.0, 0.5, 0.4], [0.5, 0.4, -0.2, -0.3, 0.0, -0.3, -0.1, 0.2],
+  [0.5, 0.1, 0.4, -0.5, -0.2, 0.6, -0.4, -0.1], [-0.5, -0.5, 0.5, 0.6, 0.2, -0.4, -0.2, -0.3],
+];
+const pair = (v: number[]) => `[${v.map(f3).join(', ')}]`;
+// Reading the drawings: sat's turned query against the three turned keys (head 0), as arrows.
+// Lengths, angles and dot products are computed here from the printed arrows; the score is the printed one.
+const len2 = (v: number[]) => Math.hypot(v[0], v[1]);
+const Q_SAT = ROTATED[2].q;
+const AGREE = ROTATED.map((r, j) => {
+  const dot = Q_SAT[0] * r.k[0] + Q_SAT[1] * r.k[1];
+  const cos = dot / (len2(Q_SAT) * len2(r.k));
+  return { piece: r.piece, k: r.k, len: len2(r.k), angle: (Math.acos(cos) * 180) / Math.PI, cos, dot, score: SCORES[2][j] };
+});
+const r1 = (x: number) => Math.round(x * 10) / 10;
+const FIG = (() => {
+  const k = ROTATED[1].k;
+  const at = (v: number[], u: number, cx: number, cy: number) => ({ x: r1(cx + v[0] * u), y: r1(cy - v[1] * u) });
+  const unit = [Q_SAT[0] / len2(Q_SAT), Q_SAT[1] / len2(Q_SAT)];
+  const shadow = (Q_SAT[0] * k[0] + Q_SAT[1] * k[1]) / len2(Q_SAT);
+  const dir = (v: number[], r: number) => ({ x: r1(150 + (v[0] / len2(v)) * r), y: r1(150 - (v[1] / len2(v)) * r) });
+  const a = dir(k, 34), b = dir(Q_SAT, 34);
+  return {
+    tip: at(k, 45, 330, 150),
+    q: at(Q_SAT, 62, 150, 150), k: at(k, 62, 150, 150),
+    shadow: at([unit[0] * shadow, unit[1] * shadow], 62, 150, 150),
+    lineA: at([-unit[0] * 2, -unit[1] * 2], 62, 150, 150), lineB: at([unit[0] * 2, unit[1] * 2], 62, 150, 150),
+    arc: `M ${a.x} ${a.y} A 34 34 0 0 0 ${b.x} ${b.y}`,
+  };
+})();
+// 10 000 pairs of random lists per row (Gaussian, seed 7), computed for this page.
+const RANDOM_PAIRS = [
+  ['2', 'a Pico head', '8.5° to 171.2°', '1.41', '1.41'],
+  ['3', '', '25.7° to 154.4°', '1.72', '1.73'],
+  ['8', "Pico's n_embd", '54.8° to 125.4°', '2.81', '2.83'],
+  ['128', 'a Llama-3-8B head', '81.7° to 98.5°', '11.34', '11.31'],
+  ['4 096', "Llama-3-8B's n_embd", '88.5° to 91.5°', '64.03', '64.00'],
+];
+// Which cells a query at position i (row) may read (column j), on a 6-token example.
+const MASKS = [
+  { name: 'causal', rule: 'j ≤ i', who: 'decoders', ok: (i: number, j: number) => j <= i },
+  { name: 'sliding window', rule: 'i − j < n_swa, here 3', who: 'Gemma-2, Gemma-3', ok: (i: number, j: number) => j <= i && i - j < 3 },
+  { name: 'chunked', rule: 'same chunk of n_swa, here 3', who: 'Llama-4', ok: (i: number, j: number) => j <= i && j >= Math.floor(i / 3) * 3 },
+  { name: 'bidirectional', rule: 'everything', who: 'encoders, embeddings', ok: (_i: number, _j: number) => true },
+];
+
+const HPARAMS = [
+  ['vocabulary size', 'n_vocab', '%s.vocab_size, or the length of the token list', '10', '128 256', 'number of distinct token ids; length of the logits vector'],
+  ['model width', 'n_embd', '%s.embedding_length', '8', '4 096', 'size of the vector carried per token through the blocks'],
+  ['depth', 'n_layer', '%s.block_count', '1', '32', 'number of blocks'],
+  ['query heads', 'n_head', '%s.attention.head_count', '4', '32', 'independent attention patterns per block'],
+  ['key/value heads', 'n_head_kv', '%s.attention.head_count_kv', '2', '8', 'fewer than n_head means grouped-query attention'],
+  ['head size', 'n_embd_head_k, n_embd_head_v', '%s.attention.key_length, %s.attention.value_length', '2', '128', 'usually n_embd / n_head'],
+  ['feed-forward width', 'n_ff', '%s.feed_forward_length', '12', '14 336', 'hidden size of the feed-forward part, typically 2.7 to 4 × n_embd'],
+  ['context', 'n_ctx_train', '%s.context_length', '8', '8 192', 'positions the model was trained for; n_ctx at runtime may differ'],
+  ['RoPE base', 'rope_freq_base_train', '%s.rope.freq_base', '10 000', '500 000', 'how fast positional angles turn (level 3)'],
+  ['parameters', 'sum of tensor sizes', '', '664', '8.03 B', 'counted below'],
+];
+
+const LOOP_CODE = `// tokenize the prompt
+llama_tokenize(vocab, prompt.c_str(), prompt.size(),
+               prompt_tokens.data(), prompt_tokens.size(), true, true);
+
+// prepare a batch for the prompt
+llama_batch_ext * batch = llama_batch_ext_init(ctx);
+int n_tokens = n_prompt; // number of tokens in the current batch
+batch_set_tokens(batch, prompt_tokens.data(), n_prompt, 0);
+
+for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
+    // evaluate the current batch with the transformer model
+    if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) {
+        return 1;
+    }
+    n_pos += n_tokens;
+
+    // sample the next token
+    new_token_id = llama_sampler_sample(smpl, ctx, -1);
+    if (llama_vocab_is_eog(vocab, new_token_id)) { break; }
+
+    // prepare the next batch with the sampled token
+    batch_set_tokens(batch, &new_token_id, 1, n_pos);
+    n_tokens = 1;
+}`;
+---
+
+<ProseLayout
+  title="Token to Logit"
+  description="How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with animated explainers."
+  kicker="// explainer · llms"
+  meta={['levels 0 to 3', '33 clips', 'level 3 complete']}
+  backHref="/writeups/"
+  backLabel="writeups"
+  variant="writeup"
+>
+  <p>
+    This page follows one tiny model, <strong>Pico</strong>, through everything a language model
+    does between receiving text and choosing the next word. Pico has a vocabulary of ten words
+    and 664 weights, small enough that every number can be checked by hand. Next to it, the
+    same quantities are given for <strong>Llama-3-8B</strong>, so each idea is shown once at a
+    size you can see and once at a size you would actually run.
+  </p>
+
+  <nav class="toc mono" aria-label="Contents">
+    <a href="#level-0">0 · The whole picture</a>
+    <a href="#why">why</a>
+    <a href="#loop">the loop</a>
+    <a href="#shapes">shapes</a>
+    <a href="#prefill">prefill and decode</a>
+    <a href="#families">families</a>
+    <a href="#two-models">two models</a>
+    <a href="#params">parameters</a>
+    <a href="#llamacpp-0">in llama.cpp</a>
+    <a href="#level-1">1 · Text to ids to vectors</a>
+    <a href="#merging">merging</a>
+    <a href="#vocab">vocabulary</a>
+    <a href="#embedding">embedding</a>
+    <a href="#position">position</a>
+    <a href="#llamacpp-1">in llama.cpp</a>
+    <a href="#level-2">2 · The block</a>
+    <a href="#one-token">one token</a>
+    <a href="#rmsnorm">RMSNorm</a>
+    <a href="#variants">variations</a>
+    <a href="#llamacpp-2">in llama.cpp</a>
+    <a href="#level-3">3 · Attention</a>
+    <a href="#heads">heads</a>
+    <a href="#rope">rotary position</a>
+    <a href="#scores">scores</a>
+    <a href="#merge">merge</a>
+    <a href="#masks">masks</a>
+    <a href="#flash">flash attention</a>
+    <a href="#llamacpp-3">in llama.cpp</a>
+  </nav>
+
+  <Callout title="How to read the clips" variant="blue">
+    <p>
+      One square or one dot is one number. White numbers are Pico's own or follow from them;
+      grey numbers are illustrative and say so. Shapes are written the way the code stores them,
+      features first: <code>[8, 3]</code> means 8 numbers for each of 3 tokens.
+    </p>
+  </Callout>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-0">level 0</p>
+  <h2>The whole picture: one function, in a loop</h2>
+  <p class="question">
+    What does a language model compute, what shape does the data have at each stage, and which
+    families of models exist?
+  </p>
+
+  <h3 id="why">Why start here</h3>
+  <p>
+    Everything a transformer does serves one output: a list of scores, one per word in its
+    vocabulary, for the token that should come next. Those scores are called
+    <strong>logits</strong>. Generating text is not a second mechanism on top of that. It is the
+    same function, called again with the chosen token added to the end of the input.
+  </p>
+  <p>
+    Two facts are worth carrying through everything that follows. First, the first call
+    processes the whole prompt in parallel, and each later call processes one new token and
+    reuses what the earlier ones computed. Second, the data keeps one shape all the way through
+    the model, and every mechanism in the later levels is a transformation that preserves it.
+  </p>
+
+  <h3 id="loop">The loop</h3>
+  <p>
+    Text is cut into tokens and each token becomes an integer id. Each id is swapped for a
+    vector of numbers. A stack of identical blocks rewrites those vectors. The vector of the
+    last token is turned into logits, a sampler picks one token from them, and the loop starts
+    again with that token appended.
+  </p>
+
+  <figure class="fig">
+    <div class="loop">
+      <div class="stage"><span class="s-label">text</span><span class="s-sub">"the cat sat"</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage blue"><span class="s-label">tokenise</span><span class="s-sub">ids [1, 2, 3]</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage blue"><span class="s-label">embed</span><span class="s-sub">[n_embd × n_tokens]</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage teal">
+        <span class="s-label">block × n_layer</span>
+        <span class="s-sub">norm → attention → add</span>
+        <span class="s-sub">norm → feed-forward → add</span>
+        <span class="s-sub keep">shape unchanged: [n_embd × n_tokens]</span>
+      </div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage amber"><span class="s-label">norm · output</span><span class="s-sub">logits [n_vocab]</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage red"><span class="s-label">sample</span><span class="s-sub">softmax, pick "on"</span></div>
+    </div>
+    <div class="loop-back mono" aria-hidden="true"><span>append the chosen token and call again</span></div>
+    <figcaption class="mono">
+      One call of the model, left to right. The dashed line is the loop.
+    </figcaption>
+  </figure>
+
+  <p>
+    The clip runs that loop twice on Pico. The first call turns <code>the cat sat</code> into
+    <code>on</code> with probability 0.345; the second, fed only the new token, produces
+    <code>.</code> with probability 0.309. Watch where the logits come from: only the last
+    column of numbers is used, and the probabilities appear one step later, in the sampler.
+  </p>
+
+  <ExplainerVideo
+    slug="token-loop"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 1. White numbers are Pico's own, or follow from them. Grey numbers inside the block are illustrative: the source prints only part of Pico's weights."
+  />
+
+  <Callout title="The only memory" variant="teal">
+    <p>
+      The dashed arrow is all a model of this kind remembers of what it said: the text itself,
+      plus a cache of what earlier tokens computed (the KV cache, level 4). Nothing else carries
+      over between calls.
+    </p>
+  </Callout>
+
+  <h3 id="shapes">The shape to hold on to</h3>
+  <p>
+    Between the embedding and the output, the data always has the same shape: one vector of
+    <code>n_embd</code> numbers per token. This is the <strong>residual stream</strong>. Every
+    block reads a copy of it, computes something, and adds the result back. At the very end the
+    shape changes once, to one score per vocabulary entry: <code>[n_vocab × n_outputs]</code>, one
+    column of scores for each token whose output was asked for.
+  </p>
+  <p>
+    Mathematical notation writes that shape <code>[n_embd × n_tokens]</code>. The code stores
+    the same tensor as <code>ne = [n_embd, n_tokens]</code>: the first index is the one that
+    varies fastest in memory, which is the feature dimension. The clips use the code's spelling.
+  </p>
+
+  <div class="table-wrap">
+    <table class="shapes">
+      <thead>
+        <tr><th></th><th>inside the model</th><th>blocks</th><th>at the end</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th class="pico">Pico</th><td><code>[8 × 3]</code></td><td>1</td><td>logits <code>[10]</code></td>
+        </tr>
+        <tr>
+          <th class="llama">Llama-3-8B</th><td><code>[4096 × n_tokens]</code></td><td>32</td><td>logits <code>[128 256]</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    The next clip walks through one full pass of Pico, twenty operations, and draws every tensor
+    to scale. The stream on the left never changes size. Inside attention it is split into
+    heads and turned into score tables; inside the feed-forward part it is widened to 12 rows
+    and brought back to 8. The card on the right gives the same shape for Llama-3-8B at each
+    step.
+  </p>
+
+  <ExplainerVideo
+    slug="token-shapes"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2. Twenty steps of one forward pass. Weight matrices are drawn to scale, one dot per weight; the memory chip is the cache that the next section is about."
+  />
+
+  <h3 id="prefill">Prefill once, then decode</h3>
+  <p>
+    The two calls in clip 1 were not the same amount of work. The first one, the
+    <strong>prefill</strong>, pushed the whole prompt through at once. The second one, a
+    <strong>decode</strong> step, pushed through a single new token and reused what the earlier
+    tokens had already computed.
+  </p>
+
+  <figure class="fig">
+    <div class="two">
+      <div class="card blue">
+        <p class="card-title mono">prefill · the prompt, all tokens at once</p>
+        <p class="chips">
+          <span class="chip on">the</span><span class="chip on">cat</span><span class="chip on">sat</span>
+        </p>
+        <ul>
+          <li><code>n_tokens = 3</code>, positions 0, 1, 2</li>
+          <li>every token attends to itself and to earlier ones</li>
+          <li>one matrix multiply per weight covers all three tokens</li>
+          <li>logits are needed only for the last token</li>
+        </ul>
+        <p class="bound mono">compute-bound</p>
+      </div>
+      <div class="card amber">
+        <p class="card-title mono">decode · one token, reusing the cache</p>
+        <p class="chips">
+          <span class="chip">the</span><span class="chip">cat</span><span class="chip">sat</span><span class="chip new">on</span>
+        </p>
+        <ul>
+          <li><code>n_tokens = 1</code>, position 3</li>
+          <li>its keys and values join the cache</li>
+          <li>it reads all four cached positions</li>
+          <li>each weight is read once per token</li>
+        </ul>
+        <p class="bound mono">memory-bound</p>
+      </div>
+    </div>
+    <figcaption class="mono">Outlined tokens are computed in this call; the others come from the cache.</figcaption>
+  </figure>
+
+  <p>
+    What is reused are the <strong>keys and values</strong> each token produced inside attention.
+    They depend only on that token and the ones before it, so once computed they never change.
+    The clip shows the cache filling, the attention weights of both calls with Pico's real
+    numbers, and then counts the work with and without a cache.
+  </p>
+
+  <ExplainerVideo
+    slug="token-cache"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3. Attention weights and cache sizes are Pico's and Llama-3-8B's. The work count runs five calls; the source computes the first two."
+  />
+
+  <Callout title="Where the time goes" variant="amber">
+    <p>
+      Prefill is limited by arithmetic: many tokens share each pass over the weights. Decode is
+      limited by memory: every weight has to be read again for a single token. The saving in
+      computation is paid for in memory that grows with the context, 16 bytes per token for
+      Pico and 128 KiB per token for Llama-3-8B.
+    </p>
+  </Callout>
+
+  <h3 id="families">Three families, one set of parts</h3>
+  <p>
+    Pico is a <strong>decoder-only</strong> model, the kind used for generation. Two other
+    families are built from the same block. What differs is small enough to list.
+  </p>
+
+  <figure class="fig">
+    <div class="three">
+      <div class="card">
+        <p class="card-title mono">decoder-only</p>
+        <p class="card-sub">generation</p>
+        <div class="stack mono">
+          <span class="blk causal">block: self-attention (causal) + FFN</span>
+          <span class="blk causal">block …</span>
+          <span class="blk causal">block</span>
+          <span class="out">↓ logits for the next token</span>
+        </div>
+        <dl>
+          <dt>mask</dt><dd>causal: a token reads itself and earlier ones</dd>
+          <dt>examples</dt><dd class="mono">LLAMA, MISTRAL3, QWEN3, GEMMA3, DEEPSEEK2, OPENAI_MOE (GPT-OSS) …</dd>
+          <dt>calls</dt><dd><code>llama_process</code> then <code>llama_sampler_sample</code></dd>
+          <dt>in the code</dt><dd><code>LLAMA_ATTENTION_TYPE_CAUSAL</code></dd>
+        </dl>
+      </div>
+      <div class="card">
+        <p class="card-title mono">encoder-decoder</p>
+        <p class="card-sub">translation, T5</p>
+        <div class="stack pair mono">
+          <div class="col">
+            <span class="blk bidir">encoder block</span>
+            <span class="blk bidir">encoder block</span>
+            <span class="out">bidirectional<br />output [n_embd × n_enc]</span>
+          </div>
+          <span class="bridge" aria-hidden="true">→</span>
+          <div class="col">
+            <span class="blk causal">decoder block</span>
+            <span class="blk causal">decoder block</span>
+            <span class="out">causal self-attn<br />+ cross-attn to encoder</span>
+          </div>
+        </div>
+        <dl>
+          <dt>second attention</dt><dd>cross-attention: every decoder block reads the encoder's output, computed once</dd>
+          <dt>examples</dt><dd class="mono">T5, T5ENCODER</dd>
+          <dt>calls</dt><dd><code>llama_process</code> to encode the input once, then to decode from the start token</dd>
+          <dt>in the code</dt><dd><code>llama_model_has_encoder</code>, tensors <code>cross_attn_q/k/v</code>, <code>build_attn_inp_cross</code></dd>
+        </dl>
+      </div>
+      <div class="card">
+        <p class="card-title mono">encoder-only</p>
+        <p class="card-sub">embeddings, reranking</p>
+        <div class="stack mono">
+          <span class="blk bidir">block: self-attention (bidirectional)</span>
+          <span class="blk bidir">block …</span>
+          <span class="blk pool">pooling: mean / cls / last / rank</span>
+          <span class="out">↓ one vector per sequence</span>
+        </div>
+        <dl>
+          <dt>mask</dt><dd>none: every token reads every token</dd>
+          <dt>examples</dt><dd class="mono">BERT, NOMIC_BERT, JINA_BERT_V2, GEMMA_EMBEDDING …</dd>
+          <dt>calls</dt><dd><code>llama_get_embeddings_seq</code>; no sampler</dd>
+          <dt>in the code</dt><dd><code>LLAMA_POOLING_TYPE_*</code>; no cache: <code>build_attn_inp_no_cache</code></dd>
+        </dl>
+      </div>
+    </div>
+    <p class="legend mono">
+      <span class="key causal"></span>causal self-attention
+      <span class="key bidir"></span>bidirectional self-attention
+      <span class="key pool"></span>pooling head
+    </p>
+    <p class="aside mono">
+      and without attention, or mixed. Recurrent and state-space models (MAMBA, MAMBA2, RWKV7)
+      keep a fixed-size state per sequence instead of a growing cache. Hybrids (JAMBA,
+      GRANITE_HYBRID, LFM2, NEMOTRON_H) interleave both (level 8).
+    </p>
+    <figcaption class="mono">
+      Same parts, different wiring. Three things change: the mask, a second attention, and
+      what becomes of the final hidden states.
+    </figcaption>
+  </figure>
+
+  <p>
+    The clip builds the decoder-only stack piece by piece, then changes it in two places to get
+    an encoder, then puts one of each side by side and bridges them. The small 3 × 3 icon is the
+    mask: a row is the token asking, a column is the token being read.
+  </p>
+
+  <ExplainerVideo
+    slug="token-families"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 4. The decoder tokens y1 and y2 are placeholders for generated output."
+  />
+
+  <p>
+    The block is the same two sub-layers in every family. llama.cpp lists 180 architectures at
+    the time of writing (150 when the source page was written), with 187 graph files under
+    <code>src/models/</code>. Every one of them is a wiring of the mechanisms in levels 1 to 9.
+  </p>
+
+  <h3 id="two-models">Two models to keep in mind</h3>
+  <p>
+    Every later level uses the same two models: Pico for arithmetic you can follow, Llama-3-8B
+    for scale. The second column gives the name llama.cpp's code uses, a field or a getter of
+    <code>llama_hparams</code> (several are stored per layer), and the entry of the model file it
+    is read from (<code>%s</code> stands for the architecture name). The vocabulary size is the
+    one exception: it is the length of the token list, not a field of <code>llama_hparams</code>.
+  </p>
+  <div class="table-wrap">
+    <table class="hparams">
+      <thead>
+        <tr><th>hyperparameter</th><th>field · GGUF entry</th><th class="pico">Pico</th><th class="llama">Llama-3-8B</th><th>meaning</th></tr>
+      </thead>
+      <tbody>
+        {
+          HPARAMS.map(([what, name, gguf, pico, llama, meaning]) => (
+            <tr>
+              <td>{what}</td>
+              <td><code>{name}</code>{gguf && <span class="gguf mono">{gguf}</span>}</td>
+              <td class="num">{pico}</td>
+              <td class="num">{llama}</td>
+              <td>{meaning}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <h3 id="params">Counting the parameters</h3>
+  <p>
+    The last row of that table is the first thing worth checking by hand, because a model's size is nothing
+    more than a sum of matrix sizes. Inside one block, attention holds four matrices (queries,
+    keys, values, output) and the feed-forward part holds three. Around the blocks sit two
+    matrices as tall as the vocabulary: the embedding table and the output head.
+  </p>
+  <p>
+    With <code>d</code> for the head size: the query matrix <code>W_q</code> is
+    <code>[n_embd × n_head·d]</code>; the key and value matrices <code>W_k</code> and
+    <code>W_v</code> are <code>[n_embd × n_head_kv·d]</code>, which is why they are smaller; the
+    output matrix <code>W_o</code> is <code>[n_head·d × n_embd]</code>; and each of the three
+    feed-forward matrices is <code>[n_embd × n_ff]</code>.
+  </p>
+
+  <div class="sums">
+    <p>
+      <span class="pico mono">Pico</span>
+      <code>64 + 32 + 32 + 64</code> attention, <code>3 × 96</code> feed-forward,
+      <code>2 × 80</code> vocabulary, <code>24</code> norm gains <strong>= 664</strong>
+    </p>
+    <p>
+      <span class="llama mono">Llama-3-8B</span>
+      <code>16.8 M + 4.2 M + 4.2 M + 16.8 M = 41.9 M</code> attention,
+      <code>3 × 58.7 M = 176.2 M</code> feed-forward, <code>218 M</code> per block,
+      <code>× 32 = 6.98 B</code>, plus <code>2 × 525 M</code> vocabulary
+      <strong>= 8.03 B</strong>
+    </p>
+  </div>
+
+  <ExplainerVideo
+    slug="token-params"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5. Each bar is scaled to its own total. Llama-3-8B's norm gains (266 k) are too thin to draw at that scale."
+  />
+
+  <p>
+    At both sizes the feed-forward matrices hold the largest share: 43 % of Pico and 70 % of
+    Llama-3-8B. Attention gets the attention; the feed-forward part gets the weights.
+  </p>
+
+  <h3 id="llamacpp-0">The same loop in llama.cpp</h3>
+  <p>
+    In llama.cpp the loop is a few lines. This is the core of its simplest example,
+    <code>examples/simple</code>, with error messages and printing removed. One call to
+    <code>llama_process</code> runs the embedding, every block and the output head; the sampler
+    reads the logits of the last token (index <code>-1</code>); the next batch is that single
+    token. <code>batch_set_tokens</code> is the example's own helper, not part of the library: it
+    empties the batch, adds the tokens with their positions and asks for the scores of the last
+    one. The command-line tool, the server and every other example are wrappers around this
+    loop.
+  </p>
+
+  <TerminalBlock label="examples/simple/simple.cpp · abridged">
+    <Code code={LOOP_CODE} lang="cpp" theme="one-dark-pro" />
+  </TerminalBlock>
+
+  <p>
+    The clip lights that code a few lines at a time against the five stages of the loop, with
+    the values the variables would hold for Pico's <code>the cat sat</code>.
+  </p>
+
+  <ExplainerVideo
+    slug="token-llamacpp"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6a. The Pico values annotate the code; llama.cpp did not run Pico, for which no model file exists."
+  />
+
+  <p>
+    Run on a real model, the example prints the prompt and the continuation, then its own
+    timing report. The report counts the two kinds of call separately: one prefill of 4 tokens
+    (a start token plus the three words) and 7 single-token decode runs.
+  </p>
+
+  <ExplainerVideo
+    slug="token-llamacpp-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6b. A real terminal session: the same example, built from the previous version of this code, running Gemma-3-270m (Q8) on the CPU. Timings vary from run to run."
+  />
+
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>where it lives</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>the model: weights and hyperparameters</td>
+          <td>
+            <code>struct llama_model</code> (<code>src/llama-model.h:812</code>) with
+            <code>hparams</code> (<code>src/llama-hparams.h:60</code>) and <code>layers[il]</code>
+            (<code>struct llama_layer</code>, <code>src/llama-model.h:282</code>); loaded from a GGUF
+            file whose keys are prefixed by the architecture name, e.g.
+            <code>llama.embedding_length</code> (the key names are listed in
+            <code>src/llama-arch.cpp:193-538</code>)
+          </td>
+        </tr>
+        <tr>
+          <td>the call</td>
+          <td>
+            <code>llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)</code>
+            (<code>include/llama.h:1101-1104</code>, <code>:308-311</code>); the batch is a
+            <code>llama_batch_ext</code>, which the caller cannot look inside and fills through
+            <code>llama_batch_ext_add_token</code> or <code>llama_batch_ext_add_embd</code>,
+            <code>llama_batch_ext_set_pos</code> and <code>llama_batch_ext_set_output_logits</code>
+            (<code>include/llama.h:1014-1096</code>, <code>src/llama-batch.h:102-162</code>): per entry
+            a token id or an embedding, its position, its sequence ids and an output flag.
+            <code>LLAMA_PROCESS_TYPE_ENCODE</code> for encoder inputs
+          </td>
+        </tr>
+        <tr>
+          <td>the loop's state</td>
+          <td>
+            <code>struct llama_context</code> (<code>src/llama-context.h:45</code>): the KV cache
+            or recurrent state, the compute graph, the output buffer
+          </td>
+        </tr>
+        <tr>
+          <td>reading logits, choosing a token</td>
+          <td>
+            <code>llama_get_logits_ith(ctx, i)</code>; <code>llama_sampler_sample(smpl, ctx, i)</code>
+            (<code>include/llama.h:1148</code>, <code>:1666</code>, <code>src/llama-sampler.cpp:896</code>)
+          </td>
+        </tr>
+        <tr>
+          <td>the family switch</td>
+          <td>
+            <code>enum llm_arch</code> (<code>src/llama-arch.h:13-195</code>); each architecture's graph
+            in <code>src/models/&lt;arch&gt;.cpp</code>, e.g. <code>src/models/llama.cpp:98-229</code>
+          </td>
+        </tr>
+        <tr>
+          <td>the two shapes</td>
+          <td>
+            hidden state <code>cur</code>: ggml <code>ne = [n_embd, n_tokens]</code>; logits
+            <code>res-&gt;t_logits</code>: <code>[n_vocab, n_outputs]</code>
+            (<code>src/models/llama.cpp:105</code>, <code>:227</code>)
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note mono">
+    Names and line numbers on this page are from llama.cpp master at 94f3af3d0 (22 Nov 2026).
+    Older code spells the call
+    llama_decode / llama_encode with llama_batch_get_one; those are now marked deprecated.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-1">level 1</p>
+  <h2>Text to ids to vectors: tokens and embeddings</h2>
+  <p class="question">
+    How does a string become integers, and how does an integer become the 8-number vector the
+    block will work on?
+  </p>
+
+  <p>
+    A model cannot compute on characters, and it cannot afford one row of its tables per word
+    of every language. A <strong>tokeniser</strong> settles this by cutting text into pieces
+    from a fixed list of tens of thousands of entries: frequent words stay whole, rare words
+    are spelled out in fragments. Any text can be written that way, and the list stays a fixed
+    size. An <strong>embedding table</strong> then turns each id into a learned vector. That
+    vector, not the id, is what the blocks transform. Ids only come back at the very end, as
+    positions in the logits.
+  </p>
+
+  <ExplainerVideo
+    slug="pieces-why"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 1.1. Pieces and ids are real: LFM2-350M (65 536 entries) and Gemma-3-270m (262 144 entries), from llama.cpp's own tokeniser. A faint dot stands for a space."
+  />
+
+  <h3 id="merging">Tokenisation by merging</h3>
+  <p>
+    The most common scheme, byte-pair encoding, does not look words up in a dictionary. It
+    starts from single characters, which are always in the vocabulary, and applies a ranked
+    list of <strong>merges</strong> learned from a large body of text. At each step it merges
+    the highest-ranked adjacent pair that is present, and stops when no listed pair is left.
+  </p>
+
+  <figure class="fig">
+    <div class="bpe">
+      <div class="merge-list mono">
+        <p class="card-title">merge list, by rank</p>
+        <ol>
+          <li><span>l</span> + <span>o</span></li>
+          <li><span>lo</span> + <span>w</span></li>
+          <li><span>e</span> + <span>r</span></li>
+        </ol>
+      </div>
+      <div class="bpe-rows">
+        <div class="bpe-row">
+          <p class="tiles"><span class="tile">l</span><span class="tile">o</span><span class="tile">w</span><span class="tile">e</span><span class="tile">r</span></p>
+          <p class="bpe-note">start: single characters, always in the vocabulary</p>
+        </div>
+        <div class="bpe-row">
+          <p class="tiles"><span class="tile merged">lo</span><span class="tile">w</span><span class="tile">e</span><span class="tile">r</span></p>
+          <p class="bpe-note">rank 1: the highest-ranked adjacent pair present</p>
+        </div>
+        <div class="bpe-row">
+          <p class="tiles"><span class="tile merged">low</span><span class="tile">e</span><span class="tile">r</span></p>
+          <p class="bpe-note">rank 2</p>
+        </div>
+        <div class="bpe-row">
+          <p class="tiles"><span class="tile">low</span><span class="tile merged">er</span></p>
+          <p class="bpe-note">rank 3: no listed pair is left, so the ids are <code>[id("low"), id("er")]</code></p>
+        </div>
+      </div>
+    </div>
+    <figcaption class="mono">Byte-pair encoding of "lower". The tile formed at each step is highlighted.</figcaption>
+  </figure>
+
+  <p>
+    Encoding applies merges; decoding is simply gluing the pieces back together. Because every
+    single byte is in the vocabulary, no text is impossible to encode. Unusual text is only
+    expensive, because it falls apart into many small pieces.
+  </p>
+
+  <ExplainerVideo
+    slug="pieces-merging"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 1.2. The three-entry list is a teaching example. The second half uses LFM2-350M's real merge list; ranks are positions in that list."
+  />
+
+  <p>
+    Four tokeniser families cover nearly every model llama.cpp can load. They differ in how
+    they choose the pieces, not in what comes out: a list of ids.
+  </p>
+
+  <div class="table-wrap">
+    <table class="families">
+      <thead><tr><th>family</th><th>used by</th><th>how it cuts</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>SPM</code></td><td>LLaMA-2</td>
+          <td>SentencePiece BPE; a <code>▁</code> marks each space; unknown characters fall back to bytes</td>
+        </tr>
+        <tr>
+          <td><code>BPE</code></td><td>GPT-2, LLaMA-3</td>
+          <td>byte-level; a regular expression first splits the text into words and numbers, then merges run inside each</td>
+        </tr>
+        <tr>
+          <td><code>WPM</code></td><td>BERT</td>
+          <td>WordPiece: take the longest piece that matches the start of the word, then again from where it ended. BERT writes the continuation pieces with <code>##</code>; llama.cpp stores them bare and marks the word start with <code>▁</code> instead</td>
+        </tr>
+        <tr>
+          <td><code>UGM</code></td><td>T5, XLM-R</td>
+          <td>Unigram: every piece has a score (a log-probability), and the most probable way to cut the whole text is found in one pass by the Viterbi algorithm</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    <strong>Special tokens</strong> are ids that never come out of merging. A start token (BOS,
+    <code>&lt;s&gt;</code> in many models) is put in front of the text, an end token (EOS,
+    <code>&lt;/s&gt;</code>) stops generation, and chat formats add their own markers. The recorded run above shows one: the three-word prompt was printed as
+    <code>&lt;bos&gt;the cat sat</code> and counted as 4 tokens.
+  </p>
+
+  <ExplainerVideo
+    slug="pieces-families"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 1.3. Real cuts and ids from the vocabulary files that ship with llama.cpp. BERT's pieces are shown as llama.cpp stores them; the Unigram model is nomic-bert-moe."
+  />
+
+  <h3 id="vocab">Pico's vocabulary</h3>
+  <p>
+    Pico keeps this simple so the arithmetic stays readable: its vocabulary is ten whole words,
+    and a token's id is its position in the list.
+  </p>
+
+  <figure class="fig">
+    <div class="vocab mono">
+      {
+        VOCAB.map((piece, id) => (
+          <div class:list={['v-cell', { used: id >= 1 && id <= 3, next: id === 4 }]}>
+            <span class="v-id">{id}</span>
+            <span class="v-piece">{piece}</span>
+          </div>
+        ))
+      }
+    </div>
+    <div class="prompt-map mono">
+      <span class="pm-head">text</span><span>the</span><span>cat</span><span>sat</span>
+      <span class="pm-head">id</span><span>1</span><span>2</span><span>3</span>
+      <span class="pm-head">position</span><span>0</span><span>1</span><span>2</span>
+    </div>
+    <figcaption class="mono">
+      The prompt uses ids 1, 2 and 3. Id 4, in amber, is the token the model goes on to
+      generate. An id says which word; a position says where it stands.
+    </figcaption>
+  </figure>
+
+  <h3 id="embedding">The embedding table: a lookup, drawn as a matrix</h3>
+  <p>
+    The table <code>E</code> has one row per token id, and each row holds
+    <code>n_embd</code> numbers. Embedding a list of ids means picking out their rows. No
+    arithmetic is involved. The picked rows, stood side by side, are the first hidden state.
+    In mathematical notation the table is <code>[n_vocab × n_embd]</code>; the code stores it
+    as <code>ne = [n_embd, n_vocab]</code>, with the row as the fastest-varying dimension.
+  </p>
+
+  <figure class="fig">
+    <div class="lookup">
+      <div class="table-wrap">
+        <table class="matrix mono">
+          <caption>E · 4 of its 10 rows</caption>
+          <thead>
+            <tr><th></th><th></th>{[0, 1, 2, 3, 4, 5, 6, 7].map((d) => <th>d{d}</th>)}</tr>
+          </thead>
+          <tbody>
+            {
+              E_ROWS.map((row) => (
+                <tr class:list={{ follow: row.piece === 'sat', unused: row.piece === 'on' }}>
+                  <th>E[{row.id}]</th>
+                  <th class="piece">{row.piece}</th>
+                  {row.v.map((x) => <td>{fmt(x)}</td>)}
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+      <span class="lookup-arrow mono" aria-hidden="true">ids [1, 2, 3] →</span>
+      <div class="table-wrap">
+        <table class="matrix mono hidden-state">
+          <caption>hidden state · [8 × 3]</caption>
+          <thead>
+            <tr><th></th>{PROMPT.map((row) => <th class:list={{ follow: row.piece === 'sat' }}>{row.piece}</th>)}</tr>
+          </thead>
+          <tbody>
+            {
+              [0, 1, 2, 3, 4, 5, 6, 7].map((d) => (
+                <tr>
+                  <th>d{d}</th>
+                  {PROMPT.map((row) => <td class:list={{ follow: row.piece === 'sat' }}>{fmt(row.v[d])}</td>)}
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <figcaption class="mono">
+      Rows of E become columns of the hidden state. The row for "on" is not used until the
+      second call.
+    </figcaption>
+  </figure>
+
+  <p>
+    The highlighted vector belongs to <code>sat</code>, the last token of the prompt. It is the
+    one to follow through every later stage, because the logits of the last token decide what
+    comes next. In llama.cpp this lookup is one operation,
+    <code>ggml_get_rows(tok_embd, inp_tokens)</code>: the table is stored as
+    <code>[8, 10]</code>, the ids are <code>[1, 2, 3]</code>, and the result is
+    <code>[8, 3]</code>. For Llama-3-8B the same operation picks rows of 4 096 numbers out of a
+    table with 128 256 rows.
+  </p>
+
+  <p class="see-clip mono">
+    <a href="#shapes">&uarr; clip 2</a> opens with exactly this: rows 1, 2 and 3 of E light up
+    and stand up as the three columns of the stream.
+  </p>
+
+  <ExplainerVideo
+    slug="embed-lookup"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 1.4. The rows for the, cat, sat and on are Pico's own. The other six rows are illustrative and drawn grey: the source prints only four."
+  />
+
+  <h3 id="position">Where position goes</h3>
+  <p>
+    The lookup above says which word each token is, and nothing about where it stands. The
+    sentence order has to enter somewhere, and models differ on where.
+  </p>
+
+  <div class="two notes">
+    <div class="card teal">
+      <p class="card-title mono">rotary</p>
+      <p class="card-sub">LLaMA, Mistral, Qwen, Gemma, DeepSeek and most others</p>
+      <p>
+        The embedding carries no position at all. Position enters later, inside attention, by
+        rotating the query and key vectors by an angle that depends on the token's place
+        (level 3). Only ids are looked up here.
+      </p>
+    </div>
+    <div class="card blue">
+      <p class="card-title mono">learned absolute</p>
+      <p class="card-sub">GPT-2, BERT</p>
+      <p>
+        A second table, <code>pos_embd</code> with shape <code>[n_ctx_train × n_embd]</code>,
+        is looked up by position (<code>ggml_get_rows(pos_embd, inp_pos)</code>, as in
+        <code>src/models/bert.cpp</code>) and added with <code>ggml_add</code> to
+        the token's vector. A model built this way cannot see a position beyond the end of
+        that table.
+      </p>
+    </div>
+    <div class="card muted">
+      <p class="card-title mono">scaling</p>
+      <p>
+        Gemma multiplies the embedding by √n_embd, and some models normalise it
+        (<code>tok_norm</code>). These are details of one architecture's graph file, not
+        separate mechanisms.
+      </p>
+    </div>
+    <div class="card muted">
+      <p class="card-title mono">tied output</p>
+      <p>
+        When a model file has no separate output matrix (no <code>output</code> tensor), the
+        same table E is reused at the end
+        to turn hidden states back into logits (level 6). Pico keeps the two apart so the
+        arithmetic stays explicit.
+      </p>
+    </div>
+  </div>
+
+  <p class="see-clip mono">
+    <a href="#shapes">&uarr; clip 2</a>, step 06, shows the rotary case on Pico: a dial above
+    each column turns to that position's angle, and no shape changes.
+  </p>
+
+  <ExplainerVideo
+    slug="position-where"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 1.5. The rotations are Pico's own numbers. The position table on the right is an illustration: Pico is rotary and has none."
+  />
+
+  <h3 id="llamacpp-1">In llama.cpp</h3>
+  <p>
+    In llama.cpp this level lives in two places. Your program calls
+    <code>llama_tokenize</code> to turn text into ids, and
+    <code>llama_token_to_piece</code> to turn ids back into text. Inside the model's graph,
+    <code>ggml_get_rows</code> picks the embedding rows for those ids; it is the graph's first
+    operation.
+  </p>
+
+  <ExplainerVideo
+    slug="pieces-llamacpp"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 1.6a. Both code windows are abridged from llama.cpp. The values are LLaMA-3's tokeniser on the cat sat."
+  />
+
+  <p>
+    Run on LLaMA-3's vocabulary, the tokeniser gives three ids for the three words and a
+    fourth when asked for special tokens: the start token, id 128000. The second command
+    lists what the model file stores for its tokeniser: the family, 128 256 pieces, 280 147
+    merges, and the ids of the start and end tokens.
+  </p>
+
+  <ExplainerVideo
+    slug="pieces-llamacpp-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 1.6b. A real terminal session. tokenize is a 48-line program written for this page around llama_tokenize; gguf_dump.py ships with llama.cpp."
+  />
+
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>name in the code</th><th>where</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>tokeniser family</td>
+          <td><code>enum llama_vocab_type</code>: <code>LLAMA_VOCAB_TYPE_SPM</code>, <code>BPE</code>, <code>WPM</code>, <code>UGM</code>, and the rarer <code>RWKV</code>, <code>PLAMO2</code>, <code>PLAMO3</code> (plus <code>NONE</code> and a <code>TEST</code> dummy); GGUF key <code>tokenizer.ggml.model</code></td>
+          <td><code>include/llama.h:72-82</code>, <code>src/llama-arch.cpp:472</code></td>
+        </tr>
+        <tr>
+          <td>vocabulary and merges</td>
+          <td>GGUF keys <code>tokenizer.ggml.tokens</code>, <code>tokenizer.ggml.merges</code>, <code>tokenizer.ggml.bos_token_id</code>, <code>tokenizer.ggml.eos_token_id</code></td>
+          <td><code>src/llama-arch.cpp:474-480</code></td>
+        </tr>
+        <tr>
+          <td>encoding text</td>
+          <td><code>llama_tokenize()</code>, which calls <code>llama_vocab::impl::tokenize</code>; the work is done per family by <code>llm_tokenizer_spm_session</code>, <code>llm_tokenizer_bpe_session</code>, <code>llm_tokenizer_wpm_session</code>, <code>llm_tokenizer_ugm_session</code> (the first two merge; WPM takes the longest match and UGM searches for the best split), next to <code>llm_tokenizer_spm</code> and its siblings, which hold each vocabulary's data</td>
+          <td><code>include/llama.h:1305</code>, <code>src/llama-vocab.cpp:4824</code>, <code>:3810</code>, <code>:110</code>, <code>:617</code>, <code>:876</code>, <code>:1059</code></td>
+        </tr>
+        <tr>
+          <td>decoding ids</td>
+          <td><code>llama_token_to_piece()</code>, <code>llama_detokenize()</code>; special ids from <code>llama_vocab_bos()</code>, <code>llama_vocab_eos()</code></td>
+          <td><code>include/llama.h:1319</code>, <code>:1333</code>, <code>:1269-1270</code>, <code>src/llama-vocab.cpp:4835</code>, <code>:4845</code></td>
+        </tr>
+        <tr>
+          <td>the embedding table</td>
+          <td>GGUF tensor <code>token_embd.weight</code>, loaded as <code>model.tok_embd</code>, ggml <code>ne = [n_embd, n_vocab]</code>; optional <code>position_embd</code> as <code>model.pos_embd</code></td>
+          <td><code>src/llama-arch.cpp:541</code>, <code>:654</code>, <code>src/llama-model.h:841</code>, <code>:843</code></td>
+        </tr>
+        <tr>
+          <td>the lookup</td>
+          <td><code>build_inp_embd(model.tok_embd)</code> creates <code>inp_tokens</code> (32-bit integers, <code>I32</code>, <code>[n_tokens]</code>) and calls <code>ggml_get_rows</code>; when the batch carries vectors instead of ids (<code>llama_batch_ext_add_embd</code>; multimodal input such as images) the tensor <code>inp_embd</code> is selected instead</td>
+          <td><code>src/llama-graph.cpp:2738-2906</code> (<code>ggml_get_rows</code> <code>:2782</code>), <code>ggml/include/ggml.h:1558</code>; called at <code>src/models/llama.cpp:108</code></td>
+        </tr>
+        <tr>
+          <td>positions</td>
+          <td><code>build_inp_pos()</code> creates <code>inp_pos</code> (<code>I32</code>, <code>[n_tokens]</code>, times <code>n_pos_per_embd</code> for rotary positions with several axes)</td>
+          <td><code>src/llama-graph.cpp:2926-2938</code>, <code>src/llama-hparams.h:542</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-2">level 2</p>
+  <h2>The block: a residual stream with two readers</h2>
+  <p class="question">
+    What does one layer do to the hidden state, and why is normalisation applied before each
+    sub-layer instead of after?
+  </p>
+
+  <p>
+    Think of the hidden state as a <strong>residual stream</strong>: one vector per token that
+    flows straight through the whole network. A block does not replace it. It reads it,
+    computes a correction, and adds the correction back. Each block has two readers.
+    <strong>Attention</strong> mixes information across tokens; the
+    <strong>feed-forward network</strong> transforms each token on its own.
+  </p>
+  <p>
+    Because everything is added, information on the way forward and gradients on the way back
+    during training both have an untouched path from the
+    first block to the last. That is what lets models stack 32, 80 or 100 blocks.
+    <strong>Pre-normalisation</strong> rescales each reader's input to a standard size, so
+    the corrections stay comparable however large the stream has grown.
+  </p>
+
+  <ExplainerVideo
+    slug="block-stream"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2.1. The dashed frame is one block; it folds into the small glyph used for the 32 blocks of Llama-3-8B. The squares carry no numbers here."
+  />
+
+  <h3 id="one-token">One token through the block</h3>
+  <p>
+    Here is the vector for <code>sat</code> going through Pico's single block. Every row has
+    the same eight columns, so any addition can be checked by reading down a column.
+  </p>
+
+  <figure class="fig">
+    <div class="block-flow mono">
+      <div class="bf-row stream">
+        <span class="bf-name">x = E[3]</span>
+        <span class="vec">{BLOCK.x.map((v) => <span>{f3(v)}</span>)}</span>
+      </div>
+      <div class="bf-row reader norm">
+        <span class="bf-name">RMSNorm · gain g_attn<small>blk.0.attn_norm · mean square 0.316 · × 1.778</small></span>
+        <span class="vec">{BLOCK.xHat.map((v) => <span>{f3(v)}</span>)}</span>
+      </div>
+      <div class="bf-row reader attn">
+        <span class="bf-name">attention<small>reads all tokens · level 3</small></span>
+        <span class="vec">{BLOCK.a.map((v) => <span>{f3(v)}</span>)}</span>
+      </div>
+      <div class="bf-row stream">
+        <span class="bf-name">⊕ x₁ = x + a</span>
+        <span class="vec">{BLOCK.x1.map((v) => <span>{f3(v)}</span>)}</span>
+      </div>
+      <div class="bf-row reader norm">
+        <span class="bf-name">RMSNorm · gain g_ffn<small>blk.0.ffn_norm</small></span>
+        <span class="vec">{BLOCK.x1Hat.map((v) => <span>{f3(v)}</span>)}</span>
+      </div>
+      <div class="bf-row reader ffn">
+        <span class="bf-name">feed-forward<small>each token alone · level 5</small></span>
+        <span class="vec">{BLOCK.f.map((v) => <span>{f3(v)}</span>)}</span>
+      </div>
+      <div class="bf-row stream">
+        <span class="bf-name">⊕ x₂ = x₁ + f</span>
+        <span class="vec">{BLOCK.x2.map((v) => <span>{f3(v)}</span>)}</span>
+      </div>
+      <p class="bf-next">→ next block, or the final norm and output head (level 6)</p>
+    </div>
+    <figcaption class="mono">
+      Blue rows are the stream; indented rows are what a reader sees or returns. First column:
+      −0.200 + 0.170 = −0.030. Second column: 0.956 + (−0.581) = 0.375.
+    </figcaption>
+  </figure>
+
+  <p>
+    The stream is never normalised in place. The normalised copy only feeds the reader, and
+    what the reader returns is added to the raw stream. The shape stays
+    <code>[8 × 3]</code> for the three prompt tokens; the figure follows the third column.
+  </p>
+
+  <ExplainerVideo
+    slug="block-token"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2.3. The figure above, in motion: a copy leaves the stream, RMSNorm stretches it, the reader hands back a correction, and the correction lands on the stream. The second norm's numbers (0.445, 1.500) are computed from the printed vectors."
+  />
+
+  <h3 id="rmsnorm">RMSNorm, with the numbers</h3>
+  <p>
+    Normalising does not squeeze values between 0 and 1. It rescales the whole vector so that
+    the <em>mean of its squares</em> is 1, and then multiplies each coordinate by a learned
+    gain.
+  </p>
+
+  <p class="formula mono">x̂ᵢ = xᵢ / √( (1/n) · Σⱼ xⱼ² + ε ) · gᵢ</p>
+
+  <figure class="fig">
+    <div class="loop steps4">
+      <div class="stage"><span class="s-label">square and sum</span><span class="s-sub">the eight squares of x add up to 2.53</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage"><span class="s-label">mean</span><span class="s-sub">2.53 / 8 = 0.316</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage"><span class="s-label">1 / √</span><span class="s-sub">1 / √0.316 = 1.778</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage blue"><span class="s-label">scale, then gain</span><span class="s-sub">0.8 × 1.778 = 1.423 · gain 1.0 in Pico</span></div>
+    </div>
+    <figcaption class="mono">RMSNorm of the vector for sat, one step at a time.</figcaption>
+  </figure>
+
+  <p>
+    The gain vector <code>g</code> is the learned part, one number per feature; Pico sets all
+    of them to 1.0. The small constant ε (1e-5 or 1e-6) only prevents a division by zero on
+    an all-zero vector. <strong>LayerNorm</strong>, used by GPT-2 and BERT (T5 uses RMSNorm), does two more
+    things: it subtracts the mean first and adds a bias at the end,
+    <code>(x − μ)/σ · g + b</code>. RMSNorm drops the centring because it costs an extra pass
+    and turned out not to be needed.
+  </p>
+
+  <div class="table-wrap">
+    <table class="matrix mono norms">
+      <caption>RMSNorm of the three prompt tokens · Pico, attn_norm</caption>
+      <thead>
+        <tr><th>token</th><th>mean of squares</th><th>× factor</th><th colspan="8">x̂</th></tr>
+      </thead>
+      <tbody>
+        {
+          NORMS.map((row) => (
+            <tr class:list={{ follow: row.piece === 'sat' }}>
+              <th class="piece">{row.piece} ({row.pos})</th>
+              <td>{row.ms}</td>
+              <td>{row.scale}</td>
+              {row.v.map((x) => <td>{f3(x)}</td>)}
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="norm-rms"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2.2. Each square's side is its bar's length, so its area is the squared value. The LayerNorm result is computed from Pico's numbers for comparison; Pico itself uses RMSNorm."
+  />
+
+  <ExplainerVideo
+    slug="norm-where"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2.4. The chart is a measurement: Gemma-3-270m, last token of 'the cat sat', read from llama.cpp's own graph tensors. The readers' inputs are taken after the learned gain, so they are near 1 rather than exactly 1 (attention's input is 362 and 86 in the first two blocks). Gemma-3 also normalises each reader's output. One prompt, one token."
+  />
+
+  <h3 id="variants">Variations on the block</h3>
+  <p>
+    Almost every model keeps the stream and the two readers. What varies is where the norms
+    sit and how the corrections are added.
+  </p>
+
+  <div class="table-wrap">
+    <table class="families">
+      <thead><tr><th>variant</th><th>what changes</th><th>examples in llama.cpp</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>pre-norm</strong><br />the default above</td>
+          <td>the norm is on the reader's input; the correction is added to the raw stream</td>
+          <td>LLaMA, Mistral, Qwen, DeepSeek, GPT-2, T5 and most others</td>
+        </tr>
+        <tr>
+          <td><strong>post-norm</strong></td>
+          <td>the norm comes after the addition, on the stream itself; the original transformer</td>
+          <td>BERT</td>
+        </tr>
+        <tr>
+          <td><strong>sandwich norm</strong></td>
+          <td>an extra norm on the reader's output, before the addition (<code>attn_post_norm</code>, <code>ffn_post_norm</code>)</td>
+          <td>Gemma-2, Gemma-3, GLM-4</td>
+        </tr>
+        <tr>
+          <td><strong>parallel block</strong></td>
+          <td>attention and feed-forward both read the same normalised input and both add to the stream; one norm per block</td>
+          <td>Falcon, Command-R</td>
+        </tr>
+        <tr>
+          <td><strong>scaled residual</strong></td>
+          <td>the correction is multiplied by a constant before the addition (<code>f_residual_scale</code>), or the embedding is scaled</td>
+          <td>Granite; Gemma for the embedding</td>
+        </tr>
+        <tr>
+          <td><strong>QK-norm</strong></td>
+          <td>a norm on the query and key vectors inside attention (level 3)</td>
+          <td>Qwen3, Gemma-3, OLMo-2 with learned gains (<code>attn_q_norm</code>, <code>attn_k_norm</code>); Llama-4 without a gain (<code>use_kq_norm</code>; all but its 128-expert model)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="block-variants"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2.5. Each variant starts from the default wiring and changes one piece, drawn in red with its name in llama.cpp. Falcon is the single-norm form when its optional second norm is absent, as in Falcon-7B."
+  />
+
+  <h3 id="llamacpp-2">In llama.cpp</h3>
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>name in the code</th><th>where</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>the block loop</td>
+          <td><code>for (int il = 0; il &lt; n_layer; ++il)</code> with <code>inpL</code> as the stream and <code>inpSA</code> the saved copy; the two additions are plain <code>ggml_add(ctx0, cur, inpSA)</code> and <code>ggml_add(ctx0, cur, ffn_inp)</code></td>
+          <td><code>src/models/llama.cpp:126-212</code> (<code>inpSA</code> <code>:129</code>, the additions <code>:166</code> and <code>:204</code>)</td>
+        </tr>
+        <tr>
+          <td>norm gains</td>
+          <td>GGUF tensors <code>blk.%d.attn_norm.weight</code>, <code>blk.%d.ffn_norm.weight</code>, loaded as <code>layer.attn_norm</code>, <code>layer.ffn_norm</code>, ggml <code>ne = [n_embd]</code>; optional biases such as <code>attn_norm_b</code></td>
+          <td><code>src/llama-arch.cpp:548</code>, <code>:555</code>, <code>src/llama-model.h:284-285</code>, <code>:346-347</code></td>
+        </tr>
+        <tr>
+          <td>epsilon</td>
+          <td><code>hparams.f_norm_rms_eps</code>, GGUF <code>%s.attention.layer_norm_rms_epsilon</code>; LayerNorm's <code>f_norm_eps</code>, <code>%s.attention.layer_norm_epsilon</code></td>
+          <td><code>src/llama-hparams.h:146-147</code>, <code>src/llama-arch.cpp:309-310</code></td>
+        </tr>
+        <tr>
+          <td>the norm operation</td>
+          <td><code>build_norm(cur, w, b, LLM_NORM_RMS, il)</code> calls <code>ggml_rms_norm(cur, eps)</code>, then <code>ggml_mul</code> by the gain and <code>ggml_add</code> of the bias if there is one; <code>LLM_NORM</code> uses <code>ggml_norm</code>; <code>LLM_NORM_GROUP</code> for grouped variants</td>
+          <td><code>src/llama-graph.cpp:1943-1976</code>; <code>enum llm_norm_type</code> in <code>src/llama-graph.h:78-82</code>; the two ops are declared at <code>ggml/include/ggml.h:1227</code> and <code>:1217</code></td>
+        </tr>
+        <tr>
+          <td>tensor names in a debug dump</td>
+          <td><code>attn_norm-0</code>, <code>attn_out-0</code>, <code>ffn_inp-0</code>, <code>ffn_norm-0</code>, <code>ffn_out-0</code>, <code>l_out-0</code>: the callback <code>cb(cur, name, il)</code> formats <code>"%s-%d"</code>. <code>ffn_out-0</code> is given twice, to the feed-forward output and again to the stream after the second addition</td>
+          <td><code>src/llama-context.cpp:3217-3224</code>; the names are given at <code>src/models/llama.cpp:135</code>, <code>:160</code>, <code>:167</code>, <code>:175</code>, <code>:183</code>, <code>:205</code>, <code>:208</code></td>
+        </tr>
+        <tr>
+          <td>shape through the block</td>
+          <td><code>cur</code> stays <code>ne = [n_embd, n_tokens]</code>; the attention reader temporarily reshapes to heads; the feed-forward reader temporarily widens to <code>[n_ff, n_tokens]</code></td>
+          <td>levels 3 and 5</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="block-llamacpp"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2.6a. The block loop of src/models/llama.cpp, abridged: wrapped calls are joined onto one line and omissions are marked. Each cb(cur, name, il) line is where a tensor gets its name in a debug dump."
+  />
+
+  <ExplainerVideo
+    slug="block-llamacpp-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2.6b. Recorded, not typed in. First the six norm tensors Gemma-3-270m stores for block 0, then that block's graph tensors in the order they are computed, with the mean of squares of the last token. Gemma-3 is the sandwich variant, so its names differ from the default loop above: attn_post_norm, sa_out and ffn_post_norm. The second command is a small measuring program written for this page."
+  />
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-3">level 3</p>
+  <h2>Attention, dimension by dimension</h2>
+  <p class="question">
+    How does a token read other tokens? Follow one head of Pico from the normalised input to the
+    attention output, with every intermediate number.
+  </p>
+
+  <p>
+    Attention is a learned lookup by content. Each token sends out three things: a
+    <strong>query</strong> (what am I looking for), a <strong>key</strong> (what I contain, for
+    matching) and a <strong>value</strong> (what I hand over if matched). A token's output is
+    the average of all values, weighted by how well its query matches each key. The weights are
+    made to sum to one by a softmax, and the causal mask restricts them to earlier positions.
+  </p>
+  <p>
+    Several <strong>heads</strong> run this in parallel on small slices of the vector, so that
+    different heads can learn different relations. Position has to be put in somewhere,
+    because the lookup itself does not see order. Rotary embeddings do it by turning queries
+    and keys by an angle proportional to their position.
+  </p>
+
+  <h3 id="arrows">Reading the drawings · a list of numbers as an arrow</h3>
+  <p>
+    The clips of this part draw queries and keys as arrows inside a circle. This section is not
+    in the reference page; it explains that drawing before it is used. The drawing is the
+    ordinary way to picture a list of <em>two</em> numbers, and Pico's heads are exactly 2
+    numbers wide (<code>n_embd_head = 2</code>). That is the only reason it is possible here.
+    A real head is 64 or 128 numbers wide; what remains true there is in the second half.
+  </p>
+
+  <h4>Two numbers are one arrow</h4>
+  <p>
+    Take the first number as a distance to the right (to the left if it is negative) and the
+    second as a distance up (down if negative). The arrow runs from the centre to the point you
+    reach. Nothing is lost and nothing is added: the two numbers can be read back from the
+    arrow as its two legs. The <strong>ring is only a frame</strong>, like the edge of a map.
+    The tick marks at 1 and 2 are the scale, and every dial of a clip uses the same scale, so
+    arrows can be compared from one dial to the next.
+  </p>
+
+  <figure class="fig arrow-fig">
+    <svg viewBox="0 0 800 300" role="img" aria-label="The key of cat, 1.523 and 0.550, drawn as an arrow: 1.523 across, 0.550 up. Beside it, the three keys of Pico at one scale.">
+      <defs>
+        <marker id="ah-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="m-amber" /></marker>
+        <marker id="ah-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="m-blue" /></marker>
+      </defs>
+      <text x="330" y="16" text-anchor="middle" class="t-strong">two numbers → one arrow</text>
+      <text x="96" y="140" text-anchor="middle" class="t-amber">k of cat</text>
+      <text x="96" y="160" text-anchor="middle" class="t-amber">[1.523, 0.550]</text>
+      <text x="176" y="154" text-anchor="middle">→</text>
+      <circle cx="330" cy="150" r="120" class="ring" />
+      <line x1="210" y1="150" x2="450" y2="150" class="axis" /><line x1="330" y1="30" x2="330" y2="270" class="axis" />
+      {[-2, -1, 1, 2].map((n) => (
+        <g>
+          <line x1={330 + n * 45} y1="145" x2={330 + n * 45} y2="155" class="tick" />
+          <line x1="325" y1={150 + n * 45} x2="335" y2={150 + n * 45} class="tick" />
+        </g>
+      ))}
+      <text x="318" y="109" text-anchor="end" class="t-faint">1</text><text x="318" y="64" text-anchor="end" class="t-faint">2</text>
+      <polyline points={`330,150 ${FIG.tip.x},150 ${FIG.tip.x},${FIG.tip.y}`} class="leg" />
+      <line x1="330" y1="150" x2={FIG.tip.x} y2={FIG.tip.y} class="a-amber" marker-end="url(#ah-amber)" />
+      <text x={(330 + FIG.tip.x) / 2} y="168" text-anchor="middle" class="t-strong">1.523 across</text>
+      <text x={FIG.tip.x + 8} y="142" class="t-strong">0.550 up</text>
+      <text x="330" y="292" text-anchor="middle">length 1.619 · direction 19.9°</text>
+
+      <text x="630" y="16" text-anchor="middle" class="t-strong">Pico's three keys, at one scale</text>
+      {ROTATED.map((r, j) => {
+        const cx = 520 + 110 * j;
+        return (
+          <g>
+            <circle cx={cx} cy="140" r="46" class="ring" />
+            <line x1={cx - 46} y1="140" x2={cx + 46} y2="140" class="axis" /><line x1={cx} y1="94" x2={cx} y2="186" class="axis" />
+            {[-2, -1, 1, 2].map((n) => (<line x1={cx + n * 17} y1="137" x2={cx + n * 17} y2="143" class="tick" />))}
+            {[-2, -1, 1, 2].map((n) => (<line x1={cx - 3} y1={140 + n * 17} x2={cx + 3} y2={140 + n * 17} class="tick" />))}
+            <line x1={cx} y1="140" x2={cx + r.k[0] * 17} y2={140 - r.k[1] * 17} class="a-amber thin" marker-end="url(#ah-amber)" />
+            <text x={cx} y="212" text-anchor="middle" class="t-strong">{r.piece}</text>
+            <text x={cx} y="228" text-anchor="middle" class="small">{pair(r.k)}</text>
+          </g>
+        );
+      })}
+    </svg>
+    <figcaption class="mono">
+      Left: the two numbers of cat's key are the two legs of its arrow. Right: the three keys
+      that clips 3.1 to 3.4 use, already turned for position. A negative number goes left or
+      down.
+    </figcaption>
+  </figure>
+
+  <p>
+    The arrow shows two things at a glance that the two numbers hide. Its
+    <strong>length</strong>, <code>√(a² + b²)</code>, says how large the list is as a whole:
+    for cat's key, <code>√(1.523² + 0.550²) = 1.619</code>. Its <strong>direction</strong> says
+    what kind of list it is, whatever its size.
+  </p>
+
+  <h4>Two arrows: how much they agree is the score</h4>
+  <p>
+    Attention scores a query against a key with a dot product: multiply the numbers pair by
+    pair and add, <code>q·k = q₀k₀ + q₁k₁</code>. Drawn as arrows, the same number is
+    <code>length of q × length of k × cos(angle between them)</code>. So two arrows that
+    point the same way give a large positive score, two arrows at a right angle give zero, and
+    two arrows that point opposite ways give a negative score. Another way to see it: drop the
+    key straight onto the line of the query. The piece it covers there is its
+    <strong>shadow</strong>, and the dot product is the query's length times that shadow.
+  </p>
+
+  <figure class="fig arrow-fig">
+    <svg viewBox="0 0 890 300" role="img" aria-label="The query of sat and the key of cat in one dial, 42.8 degrees apart. The shadow of the key on the query's line is 1.188 long; times the query's length 1.038 gives 1.234. Beside it the query against each of the three keys.">
+      <circle cx="150" cy="150" r="124" class="ring" />
+      <line x1="26" y1="150" x2="274" y2="150" class="axis" /><line x1="150" y1="26" x2="150" y2="274" class="axis" />
+      {[-1, 1].map((n) => (
+        <g>
+          <line x1={150 + n * 62} y1="145" x2={150 + n * 62} y2="155" class="tick" />
+          <line x1="145" y1={150 + n * 62} x2="155" y2={150 + n * 62} class="tick" />
+        </g>
+      ))}
+      <text x="140" y="92" text-anchor="end" class="t-faint">1</text>
+      <line x1={FIG.lineA.x} y1={FIG.lineA.y} x2={FIG.lineB.x} y2={FIG.lineB.y} class="axis dashed" />
+      <line x1="150" y1="150" x2={FIG.shadow.x} y2={FIG.shadow.y} class="shadow" />
+      <line x1={FIG.k.x} y1={FIG.k.y} x2={FIG.shadow.x} y2={FIG.shadow.y} class="leg" />
+      <path d={FIG.arc} class="arc" />
+      <line x1="150" y1="150" x2={FIG.k.x} y2={FIG.k.y} class="a-amber" marker-end="url(#ah-amber)" />
+      <line x1="150" y1="150" x2={FIG.q.x} y2={FIG.q.y} class="a-blue" marker-end="url(#ah-blue)" />
+      <text x={FIG.k.x + 8} y={FIG.k.y + 4} class="t-amber">k of cat</text>
+      <text x={FIG.q.x - 8} y={FIG.q.y - 26} text-anchor="end" class="t-blue">q of sat</text>
+
+      <text x="330" y="44">angle between</text><text x="530" y="44" text-anchor="end" class="t-strong">42.8°</text>
+      <text x="330" y="70" class="t-blue">length of q</text><text x="530" y="70" text-anchor="end" class="t-blue">1.038</text>
+      <text x="330" y="96" class="t-strong">shadow of k on q</text><text x="530" y="96" text-anchor="end" class="t-strong">1.188</text>
+      <text x="330" y="122">1.038 × 1.188</text><text x="530" y="122" text-anchor="end" class="t-strong">1.234</text>
+      <line x1="330" y1="136" x2="530" y2="136" class="axis" />
+      <text x="330" y="160">pair by pair:</text>
+      <text x="330" y="180">0.477·1.523 + 0.922·0.550</text><text x="530" y="200" text-anchor="end" class="t-strong">1.234</text>
+      <line x1="330" y1="214" x2="530" y2="214" class="axis" />
+      <text x="330" y="238">÷ √2 (step 3)</text><text x="530" y="238" text-anchor="end" class="t-strong">score 0.873</text>
+
+      <text x="730" y="16" text-anchor="middle" class="t-strong">q of sat against each key</text>
+      {AGREE.map((r, j) => {
+        const cx = 620 + 110 * j;
+        return (
+          <g>
+            <circle cx={cx} cy="140" r="46" class="ring" />
+            <line x1={cx - 46} y1="140" x2={cx + 46} y2="140" class="axis" /><line x1={cx} y1="94" x2={cx} y2="186" class="axis" />
+            <line x1={cx} y1="140" x2={cx + r.k[0] * 17} y2={140 - r.k[1] * 17} class="a-amber thin" marker-end="url(#ah-amber)" />
+            <line x1={cx} y1="140" x2={cx + Q_SAT[0] * 17} y2={140 - Q_SAT[1] * 17} class="a-blue thin" marker-end="url(#ah-blue)" />
+            <text x={cx} y="212" text-anchor="middle" class="t-strong">{r.piece} · {r.angle.toFixed(1)}°</text>
+            <text x={cx} y="228" text-anchor="middle" class="small">score {f3(r.score)}</text>
+          </g>
+        );
+      })}
+    </svg>
+    <figcaption class="mono">
+      Left: sat's query and cat's key. The pale bar is the shadow of the key on the query's
+      line. Both routes give 1.234, the number in the check of step 3. Right: the same query
+      against all three keys. The wider the angle, the lower the score.
+    </figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>q of sat = [0.477, 0.922], length 1.038, against each key · computed from the printed arrows</caption>
+      <thead><tr><th>key</th><th>length of k</th><th>angle to q</th><th>cos</th><th>1.038 × length × cos</th><th>pair by pair</th><th>score = ÷ √2</th></tr></thead>
+      <tbody>
+        {AGREE.map((r) => (
+          <tr>
+            <th class="piece">{r.piece}</th><td>{f3(r.len)}</td><td>{r.angle.toFixed(1)}°</td><td>{f3(r.cos)}</td>
+            <td>{f3(len2(Q_SAT) * r.len * r.cos)}</td><td>{f3(r.dot)}</td><td class:list={{ follow: r.piece === 'cat' }}>{f3(r.score)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The last column is the printed score of step 3. The two columns before it are the same
+    number reached by the two routes; they differ from the printed score × √2 only in the
+    third decimal, because the arrows are printed to three decimals.
+  </p>
+
+  <ExplainerVideo
+    slug="vec-arrow"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.0a. What the dials of the next clips are: a 2D vector (a list of 2 numbers) drawn as an arrow, its length and direction, and the agreement of two arrows, which is the score. The part where the key is turned by hand is not Pico's data. The end shows more dimensions: the third number of the 3D arrow is made up (grey); the 8-number vectors are the page's x̂ of cat and sat, their length and angle computed for the clip; the 64 dials of a real head are drawn empty."
+  />
+
+  <h4>More than two numbers</h4>
+  <p>
+    With three numbers the arrow leaves the page: right, up, and towards you. It is an arrow in
+    space, and it still has one length and one direction. With four numbers or more there is
+    nothing left to draw, but none of the arithmetic above used the fact that there were two.
+  </p>
+
+  <div class="table-wrap">
+    <table class="families">
+      <thead><tr><th>list of</th><th>drawing</th><th>length</th><th>dot product</th><th>angle between two</th></tr></thead>
+      <tbody>
+        <tr><td><strong>2 numbers</strong><br />a Pico head</td><td>an arrow in a plane</td><td><code>√(a₀² + a₁²)</code></td><td><code>a₀b₀ + a₁b₁</code></td><td rowspan="3">always from <code>cos = a·b / (length of a × length of b)</code></td></tr>
+        <tr><td><strong>3 numbers</strong></td><td>an arrow in space</td><td><code>√(a₀² + a₁² + a₂²)</code></td><td><code>a₀b₀ + a₁b₁ + a₂b₂</code></td></tr>
+        <tr><td><strong>d numbers</strong><br />128 in a Llama-3-8B head</td><td>none</td><td><code>√</code> of the sum of the d squares</td><td>the sum of the d products</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    So a query of 128 numbers is still "an arrow": it has a length, and it makes an angle with
+    every key. Level 2 already used this without the word. RMSNorm rescales a vector so that
+    the mean of its squares is 1, which is the same as setting its length to
+    <code>√n_embd</code>: the normalised <code>x̂</code> of sat has length
+    <code>√8 = 2.828</code>.
+  </p>
+  <p>
+    Three things carry over from the dials to a real head, and one does not.
+  </p>
+  <ul>
+    <li>
+      <strong>One query and one key can always be drawn.</strong> Two arrows, however many
+      numbers they have, lie in one flat sheet. Inside that sheet they are two ordinary arrows
+      with their true lengths and their true angle, and the shadow picture gives their true dot
+      product. What is lost is the single dial for everything: each pair of arrows has its own
+      sheet, so three keys can no longer be compared in one drawing as they are for Pico.
+    </li>
+    <li>
+      <strong>The score is still agreement.</strong> <code>q·k</code> is large when the two
+      point the same way and both are long, zero at a right angle, negative when they oppose.
+    </li>
+    <li>
+      <strong>A wide head is many dials side by side.</strong> Rotary position (step 2) cuts a
+      head of <code>d</code> numbers into <code>d/2</code> pairs. Each pair is a 2-number arrow
+      in its own dial, turned at its own speed, and the head's dot product is the sum of the
+      dot products of its pairs. Pico's head is the case of one dial; a head of 128 numbers is
+      64 of them, added up.
+    </li>
+    <li>
+      <strong>What does not carry over: how random arrows meet.</strong> In a plane two arrows
+      picked at random can make any angle. In a wide space almost all pairs are close to a
+      right angle, so a clearly positive score is rare and means something. The same count
+      explains the division by <code>√d</code> in step 3: the raw dot product of two random
+      lists grows like <code>√d</code>.
+    </li>
+  </ul>
+
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>10 000 pairs of random lists (each number drawn from a bell curve of spread 1) · computed for this page</caption>
+      <thead><tr><th>numbers per list</th><th>where</th><th>angle between, middle 90 % of pairs</th><th>typical size of a·b</th><th>√d</th></tr></thead>
+      <tbody>
+        {RANDOM_PAIRS.map((r) => (<tr><th>{r[0]}</th><td>{r[1]}</td><td>{r[2]}</td><td>{r[3]}</td><td>{r[4]}</td></tr>))}
+      </tbody>
+    </table>
+  </div>
+
+  <Callout title="What the dials are, and are not" variant="blue">
+    For Pico the dial is exact: it shows the whole query or key, and nothing else is hidden.
+    For a real model, read each dial of the clips as one of three honest things: one pair of
+    the head's <code>d/2</code> pairs, or the sheet through one query and one key, or simply a
+    reminder that score means agreement in direction. It is never a picture of a whole
+    128-number head.
+  </Callout>
+
+  <ExplainerVideo
+    slug="vec-dims"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.0b. Random arrows in more dimensions: the angle between two random lists crowds towards 90° as they get longer, because their products cancel; their dot product still grows like √d, which is why the score is divided by √d. The ranges and typical sizes are the ones in the table above (10 000 random pairs per width); the ticks are a smaller sample. The last weights, with scores 11.3 times larger, are a what-if."
+  />
+
+  <ExplainerVideo
+    slug="attn-lookup"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.1. The whole attention reader for sat, from x̂ to a, with the step in progress lit. Keys and queries are drawn as arrows because Pico's heads are 2 numbers wide; a real head is far wider (128 numbers in Llama-3-8B). The arrows shown are already turned for position (step 2 below). Head 1's query and scores are derived from the printed numbers and drawn muted."
+  />
+
+  <h3 id="heads">Step 1 · Projections and heads</h3>
+  <p>
+    Three matrices turn one 8-vector into 4 queries, 2 keys and 2 values. The normalised input
+    <code>x̂</code>, <code>[n_embd × n_tokens] = [8 × 3]</code>, is multiplied by
+    <code>W_q</code> <code>[8 × n_head·d] = [8 × 8]</code>, <code>W_k</code>
+    <code>[8 × n_head_kv·d] = [8 × 4]</code> and <code>W_v</code> <code>[8 × 4]</code>. The
+    resulting rows are then <strong>read as heads</strong>: a query row of 8 is four heads of 2
+    numbers, and a key row of 4 is two key/value heads of 2.
+  </p>
+
+  <div class="two">
+    <div class="table-wrap">
+      <table class="matrix mono">
+        <caption>W_q, columns for heads 0 and 1 (of 4) · rows are input features</caption>
+        <thead><tr><th></th><th>h0·q0</th><th>h0·q1</th><th>h1·q0</th><th>h1·q1</th></tr></thead>
+        <tbody>
+          {WQ.map((row, d) => (<tr><th>d{d}</th>{row.map((x, c) => <td class:list={{ follow: c === 0 }}>{fmt(x)}</td>)}</tr>))}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table class="matrix mono">
+        <caption>W_k and W_v, columns for kv-head 0 (of 2)</caption>
+        <thead><tr><th></th><th>k0</th><th>k1</th><th>v0</th><th>v1</th></tr></thead>
+        <tbody>
+          {WKV.map((row, d) => (<tr><th>d{d}</th>{row.map((x) => <td>{fmt(x)}</td>)}</tr>))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Results before rotation · one row per token</caption>
+      <thead><tr><th>token</th><th>q · head 0</th><th>q · head 1</th><th>k · kv 0</th><th>v · kv 0</th></tr></thead>
+      <tbody>
+        {QKV.map((r, i) => (
+          <tr>
+            <th class="piece">{r.piece} ({i})</th>
+            <td class:list={{ follow: i === 2 }}>{pair(r.q0)}</td><td>{pair(r.q1)}</td><td>{pair(r.k)}</td><td>{pair(r.v)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p class="check mono">
+    check · q head 0, token 2, first coordinate = x̂₂ · W_q[:,0] = (−0.356)(0.1) + (1.423)(0.2) +
+    (0.178)(−0.3) + (0.178)(−0.5) + (−0.889)(−0.4) + (−1.778)(0.1) + (−0.533)(0.5) +
+    (−1.245)(−0.5) = 0.640
+  </p>
+
+  <p>
+    <strong>Grouped-query attention</strong> means several query heads share one key/value
+    head. Pico has <code>n_head 4</code>, <code>n_head_kv 2</code> and head size
+    <code>d 2</code>, so the group size is <code>n_gqa = 2</code>: heads 0 and 1 use kv-head 0,
+    heads 2 and 3 use kv-head 1.
+  </p>
+
+  <figure class="fig">
+    <div class="heads mono">
+      <span class="h-name">q row · 8 numbers</span>
+      <div class="h-cells">
+        <span class="h-cell g0">head 0</span><span class="h-cell g0">head 1</span>
+        <span class="h-cell g1">head 2</span><span class="h-cell g1">head 3</span>
+      </div>
+      <span class="h-name">k row · 4 numbers</span>
+      <div class="h-cells"><span class="h-cell g0">kv 0</span><span class="h-cell g1">kv 1</span></div>
+      <span class="h-name">v row · 4 numbers</span>
+      <div class="h-cells"><span class="h-cell g0">kv 0</span><span class="h-cell g1">kv 1</span></div>
+    </div>
+    <figcaption class="mono">
+      Drawn to scale: every cell is 2 numbers wide. The kv-head for query head h is
+      h / n_gqa = h · n_head_kv / n_head, in integer division.
+    </figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table class="families">
+      <thead><tr><th>how many key/value heads?</th><th>rule</th><th>examples</th></tr></thead>
+      <tbody>
+        <tr><td><strong>MHA</strong><br />multi-head</td><td><code>n_head_kv = n_head</code>: every head has its own K and V</td><td>LLaMA-2 7B and 13B, GPT-2</td></tr>
+        <tr><td><strong>GQA</strong><br />grouped-query</td><td><code>1 &lt; n_head_kv &lt; n_head</code>: a group of queries shares K and V</td><td>LLaMA-3, Mistral, Qwen</td></tr>
+        <tr><td><strong>MQA</strong><br />multi-query</td><td><code>n_head_kv = 1</code>: all queries share one K and V</td><td>Falcon-7B, PaLM</td></tr>
+        <tr><td><strong>MLA</strong><br />latent</td><td>keys and values are stored as one small latent (<code>kv_lora_rank</code> plus the rotary dimensions) and re-expanded per head, or the query is absorbed into the latent</td><td>DeepSeek-V2 and V3</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    The cache stores <code>n_head_kv</code> heads (level 4). The compute is unchanged, because
+    every query head still does its own dot products, only against shared rows:
+    <code>hparams.n_gqa(il) = n_head / n_head_kv</code>, and the kernels broadcast K over the
+    group. In ggml the query after the split has <code>ne = [n_embd_head, n_head, n_tokens] =
+    [2, 4, 3]</code>, the key and the value <code>[2, 2, 3]</code>. For Llama-3-8B a query row
+    of 4096 is 32 heads of 128, and a key row of 1024 is 8 kv-heads of 128: groups of 4.
+  </p>
+
+  <Callout title="Heads are a reshape" variant="blue">
+    Nothing is computed to split heads: the projection outputs are simply read in slices of
+    <code>d</code>, and no data moves. What grouped-query attention saves is entirely in
+    <code>W_k</code>, <code>W_v</code> and the cache (4× fewer rows for Llama-3-8B). The query
+    side is untouched.
+  </Callout>
+
+  <ExplainerVideo
+    slug="attn-heads"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.2. Step 1 of the attention reader, opened up: x̂ times three matrices, the rows read in slices of 2, two query heads per key/value head. Grey cells and arrows are illustrative: the reference page prints only heads 0 and 1 of W_q and kv-head 0 of W_k and W_v. The arrows are not yet turned for position. Gemma-3-270m's 4 → 1 is read from its file; LLaMA-2 7B's 32 → 32 is its published configuration."
+  />
+
+  <h3 id="rope">Step 2 · Rotary position</h3>
+  <p>
+    Each query and key is turned by an angle that grows with its position. RoPE treats a head's
+    <code>d</code> numbers as <code>d/2</code> two-dimensional pairs and rotates pair
+    <code>i</code> of the token at position <code>m</code> by <code>θᵢ·m</code>, with
+    <code>θᵢ = base^(−2i/d)</code>. Low-index pairs turn fast (fine position), high-index pairs
+    slowly (coarse position).
+  </p>
+  <p>
+    It works because a rotated query dotted with a rotated key depends only on the
+    <em>difference</em> of their positions: <code>R(m)q · R(n)k = q · R(n−m)k</code>. Attention
+    therefore learns relative offsets, and the vectors themselves keep their length. Pico's
+    heads have <code>d = 2</code>: a single pair with <code>θ₀ = 1</code>, so the angle is
+    simply the position, in radians.
+  </p>
+
+  <div class="two">
+    <div class="table-wrap">
+      <table class="matrix mono">
+        <caption>Angles for Pico · base 10000, d 2, θ₀ = 1</caption>
+        <thead><tr><th>pos</th><th>angle</th><th>cos</th><th>sin</th></tr></thead>
+        <tbody>{ANGLES.map((r) => (<tr>{r.map((x) => <td>{x}</td>)}</tr>))}</tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table class="matrix mono">
+        <caption>(a, b) → (a·cos − b·sin, a·sin + b·cos)</caption>
+        <thead><tr><th>token</th><th>q head 0, before</th><th>after</th><th>k kv 0, before</th><th>after</th></tr></thead>
+        <tbody>
+          {ROTATED.map((r, i) => (
+            <tr>
+              <th class="piece">{r.piece} ({i})</th>
+              <td>{pair(QKV[i].q0)}</td><td class="follow">{pair(r.q)}</td>
+              <td>{pair(QKV[i].k)}</td><td class="follow">{pair(r.k)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <p class="check mono">
+    check · token 1: 1.352·0.540 − (−2.037)·0.841 = 0.730 + 1.713 = 2.444;
+    1.352·0.841 + (−2.037)·0.540 = 1.137 − 1.100 = 0.037
+  </p>
+
+  <p>
+    Values are not rotated; only the match is positional. Variations:
+  </p>
+  <ul>
+    <li>
+      <strong>Which coordinates form a pair.</strong> <code>NORMAL</code> pairs neighbours,
+      (0,1), (2,3) and so on; <code>NEOX</code> pairs coordinate <code>i</code> with
+      <code>i + d/2</code>. It is the same mathematics on a reordered vector, but weights trained
+      one way cannot be run the other.
+    </li>
+    <li>
+      <strong>Contexts longer than training</strong> use scaling: linear (divide the
+      positions), YaRN (stretch the low frequencies, keep the high ones, damp attention by a
+      factor), or a table with one factor per frequency (Llama-3's <code>rope_freqs</code>).
+    </li>
+    <li>
+      <strong>Partial RoPE.</strong> Some models rotate only the first <code>n_rot</code> of the
+      <code>d</code> coordinates.
+    </li>
+    <li>
+      <strong>Several axes.</strong> M-RoPE gives image tokens two or three positions.
+    </li>
+  </ul>
+
+  <ExplainerVideo
+    slug="attn-rope"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.3. Each token's q and k arrows are turned by its position, 1 radian per position in Pico; v is left alone. Two tokens that keep their distance keep their angle and their score (0.873); the scores at distance 2 and 3 are computed from the printed arrows, not printed by the reference page. The 64 hands at the end are the pairs of a head of 128 numbers with base 10000, llama.cpp's default; real files often store another base."
+  />
+
+  <h3 id="scores">Step 3 · Scores, mask, softmax</h3>
+  <p>
+    Every query is held against every key. For head <code>h</code>, the score of token
+    <code>i</code> reading token <code>j</code> is <code>sᵢⱼ = qᵢ·kⱼ / √d</code>. The
+    <code>√d</code> keeps the dot products of random unit-scale vectors near unit variance, so
+    the softmax does not saturate; for Pico it is <code>1/√2 = 0.7071</code>.
+  </p>
+  <p>
+    The <strong>causal mask</strong> sets <code>sᵢⱼ = −∞</code> for <code>j &gt; i</code>: a
+    token never reads the future, which is what makes the same weights usable for generating
+    one token at a time. The softmax over each row then turns scores into weights that sum to
+    one.
+  </p>
+
+  <div class="two">
+    <div class="table-wrap">
+      <table class="matrix mono">
+        <caption>head 0 · scores S = Q·Kᵀ / √2 · row reads column</caption>
+        <thead><tr><th>i \ j</th><th>the (0)</th><th>cat (1)</th><th>sat (2)</th></tr></thead>
+        <tbody>
+          {SCORES.map((row, i) => (
+            <tr><th class="piece">{PROMPT[i].piece} ({i})</th>{row.map((x, j) => <td class:list={{ masked: j > i, follow: i === 2 }}>{f3(x)}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table class="matrix mono">
+        <caption>head 0 · P = softmax(S), row by row</caption>
+        <thead><tr><th>i \ j</th><th>the (0)</th><th>cat (1)</th><th>sat (2)</th></tr></thead>
+        <tbody>
+          {PROBS.map((row, i) => (
+            <tr><th class="piece">{PROMPT[i].piece} ({i})</th>{row.map((x, j) => <td class:list={{ masked: j > i, follow: i === 2 }}>{j > i ? '0' : f3(x)}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>head 0 · O = P·V · V rows are kv 0</caption>
+      <thead><tr><th>token</th><th>V row</th><th>O row</th></tr></thead>
+      <tbody>
+        {HEAD0_OUT.map((o, i) => (
+          <tr><th class="piece">{PROMPT[i].piece} ({i})</th><td>{pair(QKV[i].v)}</td><td class:list={{ follow: i === 2 }}>{pair(o)}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p class="check mono">
+    check · s₂₁ = (0.477·1.523 + 0.922·0.550) × 0.7071 = 1.234 × 0.7071 = 0.873 · softmax:
+    e^(−1.695−0.873) : 1 : e^(−0.575−0.873) = 0.077 : 1 : 0.235 → /1.312 → 0.058, 0.762, 0.179 ·
+    O₂ = 0.058·(−1.509) + 0.762·(−0.685) + 0.179·0.178 = −0.578
+  </p>
+  <p>
+    Struck-through scores are the ones the mask replaces by −∞. The first token can only read
+    itself, so its output is exactly its own value row. Head 1 reads the same keys and values
+    (kv-head 0) with its own queries and lands on a different pattern: for <code>sat</code> it
+    puts 0.858 on <code>the</code>, 0.008 on <code>cat</code> and 0.134 on itself, and its
+    output is <code>[−1.277, 0.315]</code>. Same rows, a different question.
+  </p>
+
+  <ExplainerVideo
+    slug="attn-scores"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.4. Steps 2 to 4 for all three tokens, as one grid in which each row reads the columns: scores, the mask above the staircase, the softmax row by row, and the weights mixing the values. The heights e^score (0.184, 2.394, 0.563) and their sum 3.140 are computed for the clip; the reference page writes the same softmax as ratios to the largest."
+  />
+
+  <h3 id="merge">Step 4 · Merge heads, project back</h3>
+  <p>
+    The four 2-vectors of a token are put side by side and multiplied by <code>W_o</code>.
+  </p>
+
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Token 2 · heads concatenated → [n_head·d] = [8]</caption>
+      <thead><tr>{['h0', 'h0', 'h1', 'h1', 'h2', 'h2', 'h3', 'h3'].map((h) => <th>{h}</th>)}</tr></thead>
+      <tbody><tr>{MERGED.map((x, c) => <td class:list={{ follow: c < 2 }}>{f3(x)}</td>)}</tr></tbody>
+    </table>
+  </div>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>W_o [8 × 8] · rows are the concatenated head features, columns the output features</caption>
+      <thead><tr><th></th>{[0, 1, 2, 3, 4, 5, 6, 7].map((c) => <th>o{c}</th>)}</tr></thead>
+      <tbody>
+        {WO.map((row, r) => (<tr><th>{r}</th>{row.map((x, c) => <td class:list={{ follow: c === 0 }}>{fmt(x)}</td>)}</tr>))}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Attention output for token 2 · the correction a that level 2 adds to the stream</caption>
+      <tbody><tr>{BLOCK.a.map((x, c) => <td class:list={{ follow: c === 0 }}>{f3(x)}</td>)}</tr></tbody>
+    </table>
+  </div>
+  <p class="check mono">
+    check · o0 = (−0.578)(0.4) + (−0.250)(−0.5) + (−1.277)(−0.1) + (0.315)(0.2) + (−0.192)(−0.2) +
+    (0.158)(0.5) + (0.106)(0.5) + (0.169)(−0.5) = 0.170
+  </p>
+  <p>
+    <code>W_o</code> is where heads talk to each other: each output feature is a mix of all
+    heads. In ggml the concatenation is a permute followed by <code>ggml_cont_2d</code> back to
+    <code>[n_embd, n_tokens]</code>, then a matrix multiply with <code>wo</code>.
+  </p>
+
+  <ExplainerVideo
+    slug="attn-merge"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.5. Each head ends with a pair of numbers for sat; W_o gives every head two rows. A head's pair times its rows is its part of the output, 8 numbers wide, and the four parts add up to a, which lands on the stream as in clip 2.3. The weights of heads 2 and 3 in the opening panels are illustrative (grey): the reference page does not print them. Each head's part is computed for the clip from the printed pairs and W_o."
+  />
+
+  <h3 id="masks">The masks, and the knobs on the scores</h3>
+  <p>
+    The mask is data, not code. The same attention arithmetic runs under every mask: llama.cpp
+    builds a mask tensor for each batch on the CPU and adds it to the scores inside the
+    softmax. A cell holds 0 where reading is allowed and −∞ where it is forbidden. With ALiBi an
+    allowed cell holds the distance <code>−|i−j|</code> instead of 0, and the softmax multiplies it
+    by the head's slope <code>m</code>: that is how the bias <code>−m·|i−j|</code> of the table
+    below reaches the scores.
+  </p>
+
+  <figure class="fig">
+    <div class="masks">
+      {MASKS.map((m) => (
+        <div class="mask-card">
+          <p class="card-title mono">{m.name}</p>
+          <div class="mask-grid" aria-hidden="true">
+            {[0, 1, 2, 3, 4, 5].flatMap((i) => [0, 1, 2, 3, 4, 5].map((j) => <span class:list={['mc', { ok: m.ok(i, j) }]} />))}
+          </div>
+          <p class="mask-note mono">{m.rule}<br />{m.who}</p>
+        </div>
+      ))}
+    </div>
+    <figcaption class="mono">
+      Rows are the reading token i, columns the token j being read, six tokens. Filled: 0,
+      allowed. Hatched: −∞, forbidden.
+    </figcaption>
+  </figure>
+
+  <p>
+    A window of <code>n_swa</code> bounds how far back a layer can read, which also bounds its
+    cache (level 4). In llama.cpp's source, Gemma-2 windows every second layer (<code>n_swa = 4096</code>), Gemma-3
+    windows 5 layers out of every 6 and Llama-4
+    chunks 3 out of every 4 (with <code>n_swa = 8192</code>); the layers in between read
+    everything. The source page also names Mistral for the sliding window; llama.cpp's Mistral
+    graphs set none. There is a third rule, a symmetric window that looks both ways
+    (<code>LLAMA_SWA_TYPE_SYMMETRIC</code>). The mask is <code>[n_kv, n_tokens]</code>, stored
+    as 16-bit floats when flash attention is on.
+  </p>
+
+  <div class="table-wrap">
+    <table class="families">
+      <thead><tr><th>knob</th><th>what it does to the scores</th><th>examples</th></tr></thead>
+      <tbody>
+        <tr><td><strong>scale</strong></td><td><code>s = q·k / √d</code>, or a per-model <code>f_attention_scale</code> (GGUF <code>%s.attention.scale</code>)</td><td>the default; a per-model value in Granite, Gemma-3 and others</td></tr>
+        <tr><td><strong>soft-cap</strong></td><td><code>s = c·tanh(s/c)</code> keeps scores bounded (<code>f_attn_logit_softcapping</code>, <code>c = 50</code>)</td><td>Gemma-2</td></tr>
+        <tr><td><strong>ALiBi</strong></td><td>no RoPE; a slope <code>m</code> per head adds <code>−m·|i−j|</code> to the scores (<code>f_max_alibi_bias</code>)</td><td>BLOOM, MPT</td></tr>
+        <tr><td><strong>QK-norm</strong></td><td>an RMSNorm on q and k before the dot product (<code>use_kq_norm</code>, or <code>attn_q_norm</code> and <code>attn_k_norm</code>); level 2</td><td>Llama-4, Qwen3, Gemma-3</td></tr>
+        <tr><td><strong>sinks</strong></td><td>one learned extra logit per head joins the softmax and absorbs weight, so that no real token has to (<code>attn_sinks</code>)</td><td>GPT-OSS</td></tr>
+        <tr><td><strong>temperature tuning</strong> (temperature scaling)</td><td>the query is multiplied by <code>log(⌊(pos + offset) / n⌋ + 1) · scale + 1</code>, a factor that grows with position, so far tokens are not diluted. The source page writes it <code>log(1 + pos/n)</code></td><td>Llama-4</td></tr>
+        <tr><td><strong>interleaved windows</strong> (iSWA)</td><td>windowed layers alternate with full ones</td><td>Gemma-3: 5 of 6 windowed</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="attn-masks"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.6a. The mask is a grid of 0 and −∞ added to the scores; on six tokens it takes five shapes (causal, sliding window, chunked, symmetric, bidirectional), and a model may use different ones in different layers. The rules and the layer patterns are read from llama.cpp's source; Gemma-3-270m's 18 layers and window of 512 from its file. The 6 × 6 grids are structure only: no scores are invented."
+  />
+
+  <ExplainerVideo
+    slug="attn-knobs"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.6b. Six of the seven knobs of the table above (interleaved windows are in clip 3.6a), each shown where it sits on the path from q and k to the weights, and by what it does to sat's row from clip 3.4. Every changed number is a what-if computed for the clip on Pico's row (Pico itself uses none of these knobs); the sink's value is made up. Rules and users were checked against llama.cpp's source: there, Llama-4 applies temperature tuning in its layers without RoPE."
+  />
+
+  <h3 id="flash">Flash attention, checked by hand</h3>
+  <p>
+    For a long context the score matrix is <code>[n_kv × n_tokens]</code> per head and would
+    not fit in fast memory. Flash attention never builds it. It walks the keys in blocks and
+    keeps, for each query, a running maximum <code>m</code>, a running denominator
+    <code>l</code> and an unnormalised output <code>o</code>. When a new block raises the
+    maximum, the old sums are rescaled by <code>e^(m_old − m_new)</code>. The result equals the
+    full softmax exactly.
+  </p>
+  <p>
+    Pico's decode step (level 4) gives an example with four keys for head 0, processed in two
+    blocks of two.
+  </p>
+
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Online softmax · head 0 at decode · scores [−0.104, 0.033, −0.040, 0.042] · V rows of kv 0</caption>
+      <thead><tr><th>block</th><th>scores</th><th>m_new</th><th>rescale e^(m_old − m_new)</th><th>p = e^(s − m_new)</th><th>l</th><th>o, unnormalised</th></tr></thead>
+      <tbody>
+        <tr><th>0</th><td>[−0.104, 0.033]</td><td>0.033</td><td>—</td><td>[0.872, 1.000]</td><td>1.872</td><td>[−2.000, −0.212]</td></tr>
+        <tr><th>1</th><td>[−0.040, 0.042]</td><td>0.042</td><td>0.991</td><td>[0.921, 1.000]</td><td>1.872·0.991 + 1.921 = 3.776</td><td>[−2.283, 0.311]</td></tr>
+        <tr class="follow"><th>final</th><td colspan="5">o / l</td><td>[−0.605, 0.082]</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="check mono">
+    check · block 0: o = 0.872·(−1.509, 0.294) + 1.000·(−0.685, −0.467) = (−2.001, −0.211) · the
+    full softmax gives probabilities [0.229, 0.262, 0.244, 0.265] and the same output
+    [−0.605, 0.082]
+  </p>
+  <p>
+    Two consequences matter for an implementation. Memory per head drops from quadratic to
+    linear in the context. And the kernel needs K and V in their natural layout, not
+    transposed, which is why llama.cpp stores V differently depending on whether flash
+    attention is on.
+  </p>
+
+  <ExplainerVideo
+    slug="attn-flash"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.7. The table above, in motion: the keys arrive two at a time, and only the largest score so far, a running sum and a running output are kept. When block 1 brings a larger score, the old sums shrink by 0.991, a change of under one percent that the numbers show better than the bars. The fourth key and value belong to the token on, from the decode step of level 4, which this page does not cover yet."
+  />
+
+  <h3 id="llamacpp-3">In llama.cpp</h3>
+  <p>
+    Line numbers are for llama.cpp master at commit 94f3af3d0 (22 Nov 2026) and were looked up for
+    this page; the source page lists the same places at an older commit, where the numbers differ.
+  </p>
+
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>name in the code</th><th>where</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>projection weights</td>
+          <td>GGUF <code>blk.%d.attn_q.weight</code>, <code>attn_k</code>, <code>attn_v</code>, <code>attn_output</code>, loaded as <code>layer.wq</code>, <code>wk</code>, <code>wv</code>, <code>wo</code>; a fused <code>attn_qkv</code> as <code>wqkv</code>; ggml <code>wq: ne = [n_embd, n_head·d]</code>, <code>wk: [n_embd, n_head_kv·d]</code>, <code>wo: [n_head·d, n_embd]</code></td>
+          <td><code>src/llama-arch.cpp:549-552</code>, <code>:649</code>, <code>src/llama-model.h:307-313</code></td>
+        </tr>
+        <tr>
+          <td>head counts, head size, group</td>
+          <td><code>hparams.n_head(il)</code>, <code>n_head_kv(il)</code>, <code>n_embd_head_k(il)</code>, <code>n_embd_head_v(il)</code>, <code>n_gqa(il)</code>, <code>n_embd_k_gqa(il)</code> = <code>n_head_kv·d</code>; GGUF <code>%s.attention.head_count</code>, <code>%s.attention.head_count_kv</code>, <code>%s.attention.key_length</code></td>
+          <td><code>src/llama-hparams.h:92</code>, <code>:112-113</code>, <code>:491-522</code>, <code>src/llama-arch.cpp:303-307</code></td>
+        </tr>
+        <tr>
+          <td>the projection and the head split</td>
+          <td><code>build_qkv(layer, cur, n_embd_head, n_head, n_head_kv, il)</code>: three <code>build_lora_mm</code> (a <code>ggml_mul_mat</code>) and <code>ggml_reshape_3d</code> to <code>[d, n_head, n_tokens]</code>; views into one tensor when the weights are fused</td>
+          <td><code>src/llama-graph.cpp:1979</code>, <code>:1993</code>, called from <code>src/models/llama.cpp:140-141</code></td>
+        </tr>
+        <tr>
+          <td>RoPE</td>
+          <td><code>build_rope(Qcur, inp_pos, il)</code>, which calls <code>ggml_rope_ext(ctx, cur, pos, factors, n_rot, type, n_ctx_orig, freq_base, freq_scale, ext_factor, attn_factor, beta_fast, beta_slow)</code>, or <code>ggml_rope_multi</code> for several axes; modes <code>GGML_ROPE_TYPE_NORMAL</code>, <code>NEOX</code>, <code>MROPE</code>, <code>VISION</code>, <code>IMROPE</code>; <code>hparams.rope_type</code>, <code>n_rot(il)</code>, <code>rope_freq_base_train</code>, <code>yarn_ext_factor</code>; GGUF <code>%s.rope.freq_base</code>, <code>%s.rope.dimension_count</code>, <code>%s.rope.scaling.type</code>; the per-frequency table <code>rope_freqs.weight</code></td>
+          <td><code>src/llama-graph.cpp:1778-1799</code>, called from <code>src/models/llama.cpp:143-144</code>; <code>ggml/include/ggml.h:77-81</code>, <code>:1700</code>, <code>:1745</code>, <code>src/llama-hparams.h:169</code>, <code>:178</code>, <code>:440</code>, <code>:506</code>, <code>src/llama-arch.cpp:392-400</code>, <code>:546</code></td>
+        </tr>
+        <tr>
+          <td>scores and softmax, without flash attention</td>
+          <td><code>build_attn_mha</code>: <code>ggml_permute(q, 0, 2, 1, 3)</code> (the same for k and v), then <code>kq = ggml_mul_mat(k, q)</code> giving <code>[n_kv, n_tokens, n_head]</code>, then <code>ggml_soft_max_ext(kq, kq_mask, kq_scale, f_max_alibi_bias)</code>, then <code>kqv = ggml_mul_mat(v, kq)</code>, a second <code>ggml_permute</code> and <code>ggml_cont_2d</code> back to <code>[n_embd, n_tokens]</code></td>
+          <td><code>src/llama-graph.cpp:3106</code> (permute <code>:3128-3130</code>, <code>ggml_mul_mat</code> <code>:3185</code>, softmax <code>:3217</code>, <code>kqv</code> <code>:3227</code>, merge <code>:3236-3239</code>)</td>
+        </tr>
+        <tr>
+          <td>flash attention</td>
+          <td><code>ggml_flash_attn_ext(q, k, v, mask, scale, max_bias, logit_softcap)</code>, called with <code>kq_mask</code>, <code>kq_scale</code>, <code>hparams.f_max_alibi_bias</code> and <code>f_attn_logit_softcapping</code> (or 0 when <code>attn_soft_cap</code> is off); sinks through <code>ggml_flash_attn_ext_add_sinks</code>; switched by <code>llama_context_params.flash_attn_type</code> (<code>-fa</code> on the command line)</td>
+          <td><code>src/llama-graph.cpp:3156-3161</code>, <code>ggml/include/ggml.h:2254-2262</code>, <code>:2291</code>, <code>include/llama.h:193</code>, <code>:392</code></td>
+        </tr>
+        <tr>
+          <td>the mask</td>
+          <td>input tensor <code>kq_mask</code>, <code>[n_kv, n_tokens]</code>, <code>F16</code> with flash attention and <code>F32</code> without, filled on the host from positions and sequence ids; the window rule is <code>is_masked_swa(n_swa, swa_type, p0, p1)</code>; <code>hparams.n_swa</code>, <code>swa_type</code>; GGUF <code>%s.attention.sliding_window</code></td>
+          <td><code>src/llama-graph.cpp:644-648</code>, <code>:1150</code>, <code>src/llama-kv-cache.cpp:1701-1876</code>, <code>src/llama-hparams.h:192-194</code>, <code>:563-597</code>, <code>src/llama-arch.cpp:321</code></td>
+        </tr>
+        <tr>
+          <td>score knobs</td>
+          <td><code>kq_scale</code> (<code>1/√d</code> or <code>f_attention_scale</code>); <code>f_attn_logit_softcapping</code> with <code>attn_soft_cap</code>; <code>f_max_alibi_bias</code>; <code>use_kq_norm</code>, which applies <code>ggml_rms_norm</code> to Q and K; <code>attn_q_norm</code> and <code>attn_k_norm</code> weights; <code>layer.attn_sinks</code> (<code>blk.%d.attn_sinks</code>)</td>
+          <td><code>src/models/llama.cpp:122</code>, <code>:150-156</code>, <code>src/llama-hparams.h:153</code>, <code>:270</code>, <code>:276</code>, <code>:286-287</code>, <code>src/llama-arch.cpp:265</code>, <code>:305</code>, <code>:328</code>, <code>:567-568</code>, <code>:879</code></td>
+        </tr>
+        <tr>
+          <td>output projection</td>
+          <td><code>build_attn(inp, wo, wo_b, wo_s, Q, K, V, …, kq_scale, il)</code> ends with <code>build_lora_mm(wo, cur)</code>, a <code>ggml_mul_mat</code></td>
+          <td><code>src/llama-graph.cpp:3275-3336</code> (<code>:3324</code>)</td>
+        </tr>
+        <tr>
+          <td>MLA (DeepSeek)</td>
+          <td><code>wq_a</code>, <code>wq_b</code>, <code>wkv_a_mqa</code>, <code>wkv_b</code>; <code>n_lora_q</code>, <code>n_lora_kv</code>, <code>n_embd_head_k_mla()</code>; GGUF <code>%s.attention.q_lora_rank</code>, <code>%s.attention.kv_lora_rank</code></td>
+          <td><code>src/llama-model.h:315-318</code>, <code>src/llama-hparams.h:102</code>, <code>:122-123</code>, <code>:547</code>, <code>src/models/deepseek2.cpp</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="attn-llamacpp"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.8a. The attention lines of llama.cpp against the steps of clip 3.1: build_qkv, build_rope and build_attn in the block loop, then build_attn_mha with one group of lines per step, the flash attention branch, and the product with W_o. The code is from llama.cpp's source, abridged where marked. build_lora_mm is the matrix product with W_o; it also applies a LoRA adapter when one is loaded, and handles a few weight formats."
+  />
+
+  <ExplainerVideo
+    slug="attn-llamacpp-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.8b. Recorded, not typed in. First the four attention matrices Gemma-3-270m stores for block 0 (640 wide, 4 query heads of 256, 1 key and value head). Then block 0's tensors whose name contains kq, for a 4-token prompt: without flash attention the scores, the weights and the mix exist; with it only the merged output is left. In kq the first 256 is the number of cache cells the mask is padded to, not the head size, which happens to be 256 too. The first command takes a few seconds to answer. attn-shapes is a small measuring program written for this page."
+  />
+
+  <p class="note mono">
+    Adapted from the reference page "Token to Logit", levels 0 to 3. Level 3 has its text and
+    figures and all of its clips. Levels 4 to 10 are not on this page yet.
+  </p>
+</ProseLayout>
+
+<style>
+  /* -- page furniture -------------------------------------------------------- */
+  .toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    font-size: var(--text-xs);
+    margin-bottom: var(--space-5);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-1);
+  }
+
+  .toc a {
+    color: var(--text-faint);
+  }
+
+  .toc a[href^='#level'] {
+    color: var(--text);
+  }
+
+  .toc a[href='#level-1'],
+  .toc a[href='#level-2'],
+  .toc a[href='#level-3'] {
+    flex-basis: 100%;
+  }
+
+  .level {
+    color: var(--red);
+    font-size: var(--text-sm);
+    margin: var(--space-8) 0 0;
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--border);
+    letter-spacing: 0.04em;
+  }
+
+  .level + :global(h2) {
+    margin-top: var(--space-2) !important;
+  }
+
+  .question {
+    color: var(--text);
+    font-size: var(--text-lg) !important;
+    line-height: 1.5 !important;
+    border-left: 2px solid var(--red);
+    padding-left: var(--space-3);
+  }
+
+  .note,
+  .see-clip {
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+    line-height: 1.6 !important;
+  }
+
+  .pico {
+    color: var(--blue);
+  }
+
+  .llama {
+    color: var(--amber);
+  }
+
+  /* -- figures ----------------------------------------------------------------- */
+  .fig {
+    margin: var(--space-5) 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-0);
+  }
+
+  .fig figcaption {
+    margin-top: var(--space-3);
+    color: var(--text-faint);
+    text-align: center;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  .loop {
+    display: grid;
+    grid-template-columns: 0.85fr auto 1fr auto 1.3fr auto 1.8fr auto 1.25fr auto 1.25fr;
+    align-items: stretch;
+    gap: 0.35rem;
+  }
+
+  .stage {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent, var(--text-faint));
+    border-radius: 8px;
+    background: var(--bg-1);
+    padding: 0.55rem 0.6rem;
+  }
+
+  .stage.blue {
+    --accent: var(--blue);
+  }
+
+  .stage.teal {
+    --accent: var(--teal);
+  }
+
+  .stage.amber {
+    --accent: var(--amber);
+  }
+
+  .stage.red {
+    --accent: var(--red);
+  }
+
+  .s-label {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: 0.78rem;
+    line-height: 1.3;
+    color: var(--text);
+  }
+
+  .s-sub {
+    font-size: 0.7rem;
+    line-height: 1.4;
+    color: var(--text-faint);
+  }
+
+  .s-sub.keep {
+    color: var(--teal);
+  }
+
+  .s-arrow {
+    align-self: center;
+    color: var(--red);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+
+  .loop-back {
+    margin: var(--space-2) 9% 0 24%;
+    height: 1.9rem;
+    border: 1px dashed var(--text-faint);
+    border-top: none;
+    border-radius: 0 0 8px 8px;
+    position: relative;
+    font-size: var(--text-xs);
+    color: var(--text-faint);
+    text-align: center;
+  }
+
+  .loop-back::before {
+    content: '▲';
+    position: absolute;
+    left: -0.36rem;
+    top: -0.55rem;
+    font-size: 0.6rem;
+    line-height: 1;
+  }
+
+  .loop-back span {
+    position: relative;
+    top: 1.2rem;
+    background: var(--bg-0);
+    padding: 0 var(--space-2);
+  }
+
+  .two,
+  .three {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .two.notes {
+    margin-bottom: var(--space-4);
+  }
+
+  .card {
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent, var(--text-faint));
+    border-radius: 8px;
+    background: var(--bg-1);
+    padding: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .card.blue {
+    --accent: var(--blue);
+  }
+
+  .card.teal {
+    --accent: var(--teal);
+  }
+
+  .card.amber {
+    --accent: var(--amber);
+  }
+
+  .card :global(p),
+  .card :global(li),
+  .card :global(dd),
+  .card :global(dt) {
+    font-size: var(--text-sm) !important;
+    line-height: 1.55 !important;
+    margin-bottom: var(--space-1) !important;
+  }
+
+  .card-title {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .card-sub {
+    color: var(--text-faint);
+  }
+
+  .card ul {
+    padding-left: 1.1rem !important;
+    margin: var(--space-2) 0 0 !important;
+  }
+
+  .card dl {
+    margin: var(--space-2) 0 0;
+  }
+
+  .card dt {
+    color: var(--text-faint);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs) !important;
+    margin-top: var(--space-2);
+  }
+
+  .card dd {
+    margin: 0;
+    color: var(--text-muted);
+  }
+
+  .aside {
+    margin: var(--space-3) 0 0 !important;
+    padding: var(--space-2) var(--space-3);
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+    line-height: 1.6 !important;
+  }
+
+  .bound {
+    margin: var(--space-2) 0 0 !important;
+    color: var(--text) !important;
+    font-size: var(--text-xs) !important;
+    letter-spacing: 0.04em;
+  }
+
+  /* a model as a stack of blocks, coloured by what the block does */
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin: var(--space-2) 0 var(--space-3);
+    font-size: 0.72rem;
+    line-height: 1.4;
+  }
+
+  .stack.pair {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .stack .col {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .blk {
+    display: block;
+    padding: 0.3rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--tint) 55%, var(--border));
+    background: color-mix(in srgb, var(--tint) 13%, var(--bg-1));
+    color: var(--text);
+  }
+
+  .causal {
+    --tint: var(--amber);
+  }
+
+  .bidir {
+    --tint: var(--blue);
+  }
+
+  .pool {
+    --tint: var(--teal);
+  }
+
+  .stack .out {
+    color: var(--text-muted);
+    padding: 0.1rem 0.5rem 0;
+  }
+
+  .bridge {
+    align-self: flex-start;
+    margin-top: 0.15rem;
+    color: var(--red);
+    font-size: var(--text-base);
+    line-height: 1.4;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem var(--space-2);
+    margin: var(--space-3) 0 0 !important;
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+    line-height: 1.6 !important;
+  }
+
+  .legend .key {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    margin-left: var(--space-2);
+    border-radius: 3px;
+    border: 1px solid color-mix(in srgb, var(--tint) 55%, var(--border));
+    background: color-mix(in srgb, var(--tint) 13%, var(--bg-1));
+  }
+
+  .chips {
+    display: flex;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 !important;
+  }
+
+  .chip,
+  .tile {
+    font-family: var(--font-mono);
+    color: var(--text-faint);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-2);
+    padding: 0.1rem 0.6rem;
+  }
+
+  .chip.on {
+    color: var(--text);
+    border-color: var(--blue);
+  }
+
+  .chip.new {
+    color: var(--text);
+    border-color: var(--amber);
+  }
+
+  /* -- level 1 figures ----------------------------------------------------------- */
+  .bpe {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .merge-list {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-1);
+    padding: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .merge-list :global(p) {
+    font-size: var(--text-xs) !important;
+    color: var(--text-faint);
+    margin-bottom: var(--space-2) !important;
+  }
+
+  .merge-list ol {
+    margin: 0 !important;
+    padding-left: 1.4rem !important;
+  }
+
+  .merge-list li {
+    font-size: var(--text-sm) !important;
+    line-height: 1.9 !important;
+    margin: 0 !important;
+  }
+
+  .merge-list li span {
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0 0.4rem;
+  }
+
+  .bpe-rows {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .bpe-row {
+    display: grid;
+    grid-template-columns: 13.5rem minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: center;
+  }
+
+  .tiles {
+    display: flex;
+    gap: 0.3rem;
+    margin: 0 !important;
+  }
+
+  .tile {
+    color: var(--text);
+    font-size: var(--text-lg);
+    line-height: 1.7;
+    min-width: 2.2rem;
+    text-align: center;
+  }
+
+  .tile.merged {
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+
+  .bpe-note {
+    margin: 0 !important;
+    font-size: var(--text-sm) !important;
+    line-height: 1.5 !important;
+    color: var(--text-faint);
+  }
+
+  .vocab {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 0.3rem;
+  }
+
+  .v-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-1);
+    padding: var(--space-2) 0;
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+
+  .v-id {
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+
+  .v-piece {
+    color: var(--text-muted);
+  }
+
+  .v-cell.used {
+    border-color: var(--blue);
+  }
+
+  .v-cell.next {
+    border-color: color-mix(in srgb, var(--amber) 55%, var(--border));
+    background: color-mix(in srgb, var(--amber) 12%, var(--bg-1));
+  }
+
+  .v-cell.used .v-piece {
+    color: var(--text);
+  }
+
+  .prompt-map {
+    display: grid;
+    grid-template-columns: 6rem repeat(3, 4rem);
+    justify-content: center;
+    gap: 0.2rem var(--space-2);
+    margin-top: var(--space-4);
+    font-size: var(--text-sm);
+    color: var(--text);
+    text-align: center;
+  }
+
+  .pm-head {
+    color: var(--text-faint);
+    text-align: right;
+  }
+
+  .lookup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+  }
+
+  .lookup-arrow {
+    color: var(--red);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+
+  /* -- level 2 figures ----------------------------------------------------------- */
+  .block-flow {
+    display: grid;
+    gap: 0.35rem;
+    padding-left: 1.3rem;
+    border-left: 3px solid var(--blue);
+    font-size: 0.74rem;
+    line-height: 1.5;
+  }
+
+  .bf-row {
+    display: grid;
+    grid-template-columns: 13.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-1);
+    position: relative;
+  }
+
+  .bf-row.stream {
+    border-color: color-mix(in srgb, var(--blue) 55%, var(--border));
+    background: color-mix(in srgb, var(--blue) 10%, var(--bg-1));
+  }
+
+  /* a stream row sits on the rail */
+  .bf-row.stream::before {
+    content: '';
+    position: absolute;
+    left: calc(-1.3rem - 7px);
+    top: 50%;
+    width: 11px;
+    height: 11px;
+    margin-top: -5.5px;
+    border-radius: 50%;
+    background: var(--blue);
+  }
+
+  /* a reader row hangs off it */
+  .bf-row.reader {
+    margin-left: 1.6rem;
+    border-left: 3px solid var(--tint, var(--text-faint));
+  }
+
+  .bf-row.attn {
+    --tint: var(--amber);
+  }
+
+  .bf-row.ffn {
+    --tint: var(--teal);
+  }
+
+  .bf-name {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .bf-name small {
+    display: block;
+    font-weight: 400;
+    font-size: 0.68rem;
+    color: var(--text-faint);
+  }
+
+  .vec {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 0.2rem;
+    color: var(--text-muted);
+    text-align: right;
+  }
+
+  .bf-row.stream .vec {
+    color: var(--text);
+  }
+
+  .bf-next {
+    margin: 0.2rem 0 0 !important;
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+    line-height: 1.5 !important;
+  }
+
+  .formula {
+    margin: var(--space-4) 0 !important;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--blue);
+    border-radius: 0 8px 8px 0;
+    background: var(--bg-1);
+    color: var(--text);
+    font-size: 1.05rem !important;
+  }
+
+  .loop.steps4 {
+    grid-template-columns: 1fr auto 1fr auto 1fr auto 1.3fr;
+  }
+
+  .matrix.norms {
+    width: 100%;
+  }
+
+  /* -- level 3 figures ----------------------------------------------------------- */
+  .check {
+    margin: calc(-1 * var(--space-2)) 0 var(--space-4) !important;
+    padding-left: var(--space-3);
+    border-left: 2px solid var(--border);
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+    line-height: 1.7 !important;
+  }
+
+  .matrix td.masked {
+    color: var(--text-faint);
+    text-decoration: line-through;
+    background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--text-faint) 16%, transparent) 5px 6px);
+  }
+
+  .heads {
+    display: grid;
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.45rem var(--space-3);
+    font-size: 0.74rem;
+  }
+
+  .h-name {
+    color: var(--text-muted);
+  }
+
+  .h-cells {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.3rem;
+  }
+
+  .h-cell {
+    padding: 0.3rem 0.4rem;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--tint) 55%, var(--border));
+    background: color-mix(in srgb, var(--tint) 13%, var(--bg-1));
+    color: var(--text);
+    text-align: center;
+  }
+
+  .h-cell.g0 {
+    --tint: var(--amber);
+  }
+
+  .h-cell.g1 {
+    --tint: var(--teal);
+  }
+
+  .masks {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .mask-card :global(p) {
+    margin: 0 !important;
+  }
+
+  .mask-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 2px;
+    margin: var(--space-2) 0;
+    max-width: 9rem;
+  }
+
+  .mc {
+    aspect-ratio: 1;
+    border-radius: 2px;
+    background: repeating-linear-gradient(135deg, var(--bg-2) 0 3px, color-mix(in srgb, var(--text-faint) 30%, var(--bg-2)) 3px 4px);
+  }
+
+  .mc.ok {
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+  }
+
+  .mask-note {
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+    line-height: 1.5 !important;
+  }
+
+  /* -- tables --------------------------------------------------------------------- */
+  .table-wrap {
+    overflow-x: auto;
+    margin-bottom: var(--space-4);
+  }
+
+  .table-wrap table {
+    margin-bottom: 0;
+    width: 100%;
+  }
+
+  .table-wrap th {
+    text-align: left;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    background: var(--bg-1);
+  }
+
+  .table-wrap td {
+    vertical-align: top;
+    line-height: 1.6;
+  }
+
+  .shapes,
+  .lookup .table-wrap table {
+    width: auto;
+  }
+
+  .shapes {
+    margin-inline: auto;
+  }
+
+  .hparams .gguf {
+    display: block;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+
+  .hparams .num {
+    font-family: var(--font-mono);
+    text-align: right;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .hparams th {
+    white-space: nowrap;
+  }
+
+  .hparams th.pico {
+    color: var(--blue);
+  }
+
+  .hparams th.llama {
+    color: var(--amber);
+  }
+
+  .shapes th.pico {
+    color: var(--blue);
+  }
+
+  .shapes th.llama {
+    color: var(--amber);
+  }
+
+  .lookup .table-wrap {
+    margin-bottom: 0;
+  }
+
+  .matrix {
+    font-size: var(--text-xs);
+  }
+
+  .matrix caption {
+    caption-side: top;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+    padding-bottom: var(--space-2);
+    text-align: left;
+  }
+
+  .matrix th,
+  .matrix td {
+    padding: 0.2rem 0.5rem;
+    text-align: right;
+    white-space: nowrap;
+    border-color: var(--border);
+  }
+
+  .matrix th {
+    color: var(--text-faint);
+    font-weight: 400;
+  }
+
+  .matrix th.piece {
+    color: var(--text);
+    text-align: left;
+  }
+
+  .matrix td {
+    color: var(--text-muted);
+  }
+
+  .matrix tr.follow td,
+  .matrix td.follow {
+    color: var(--text);
+    background: color-mix(in srgb, var(--blue) 14%, transparent);
+  }
+
+  .matrix tr.follow th,
+  .matrix th.follow {
+    color: var(--blue);
+  }
+
+  .matrix tr.unused td,
+  .matrix tr.unused th {
+    color: var(--text-faint);
+  }
+
+  .sums {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-1);
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+  }
+
+  .sums :global(p) {
+    font-size: var(--text-sm) !important;
+    line-height: 1.9 !important;
+    margin-bottom: 0 !important;
+  }
+
+  .sums .mono {
+    display: inline-block;
+    min-width: 7rem;
+  }
+
+  /* -- a place where a clip will go -------------------------------------------------- */
+  .clip-slot {
+    margin: var(--space-4) 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+    line-height: 1.7;
+  }
+
+  .slot-tag {
+    display: block;
+    color: var(--red-soft);
+    letter-spacing: 0.04em;
+  }
+
+  @media (max-width: 720px) {
+    .two,
+    .three,
+    .loop,
+    .loop.steps4,
+    .heads,
+    .bpe,
+    .bpe-row,
+    .bf-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .masks {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .vocab {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    .s-arrow,
+    .loop-back {
+      display: none;
+    }
+  }
+  h4 {
+    margin: var(--space-5) 0 var(--space-2);
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: var(--text-base);
+    font-weight: 600;
+  }
+
+  .arrow-fig svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .arrow-fig text {
+    fill: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .arrow-fig text.small {
+    font-size: 10px;
+  }
+
+  .arrow-fig .t-strong {
+    fill: var(--text);
+  }
+
+  .arrow-fig .t-faint {
+    fill: var(--text-faint);
+  }
+
+  .arrow-fig .t-amber {
+    fill: var(--amber);
+  }
+
+  .arrow-fig .t-blue {
+    fill: var(--blue);
+  }
+
+  .arrow-fig .ring {
+    fill: var(--bg-2);
+    stroke: var(--border);
+    stroke-width: 1.5;
+  }
+
+  .arrow-fig .axis {
+    stroke: var(--text-faint);
+    stroke-width: 0.8;
+  }
+
+  .arrow-fig .axis.dashed {
+    stroke-dasharray: 2 4;
+  }
+
+  .arrow-fig .tick {
+    stroke: var(--text-muted);
+    stroke-width: 1;
+  }
+
+  .arrow-fig .leg {
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 1.2;
+    stroke-dasharray: 4 3;
+  }
+
+  .arrow-fig .arc {
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 1.2;
+  }
+
+  .arrow-fig .shadow {
+    stroke: var(--text);
+    stroke-width: 7;
+    stroke-linecap: round;
+    opacity: 0.32;
+  }
+
+  .arrow-fig .a-amber {
+    stroke: var(--amber);
+    stroke-width: 3;
+  }
+
+  .arrow-fig .a-blue {
+    stroke: var(--blue);
+    stroke-width: 3;
+  }
+
+  .arrow-fig .thin {
+    stroke-width: 2;
+  }
+
+  .arrow-fig .m-amber {
+    fill: var(--amber);
+  }
+
+  .arrow-fig .m-blue {
+    fill: var(--blue);
+  }
+</style>

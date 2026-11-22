@@ -1,10 +1,8 @@
 ---
-import { getCollection } from 'astro:content';
+import { allWriteups } from '../data/writeups';
 import SectionHeading from './SectionHeading.astro';
 
-const writeups = (await getCollection('writeups', ({ data }) => !data.draft))
-  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf())
-  .slice(0, 3);
+const writeups = (await allWriteups()).slice(0, 3);
 ---
 
 <section class="section alt">
@@ -13,15 +11,15 @@ const writeups = (await getCollection('writeups', ({ data }) => !data.draft))
     <div class="grid">
       {
         writeups.map((w) => (
-          <a class="card" href={`/writeups/${w.id}/`} data-reveal>
+          <a class="card" href={w.href} data-reveal>
             <p class="date mono">
-              {w.data.pubDate.toLocaleDateString('en-GB', {
+              {w.pubDate.toLocaleDateString('en-GB', {
                 year: 'numeric',
                 month: 'short',
               })}
             </p>
-            <h3>{w.data.title}</h3>
-            <p class="desc">{w.data.description}</p>
+            <h3>{w.title}</h3>
+            <p class="desc">{w.description}</p>
             <span class="mono read">read &rarr;</span>
           </a>
         ))

@@ -1,0 +1,71 @@
+---
+// Drop into the website's src/components/. Plays a clip published by
+// explainers/bin/publish from public/explainers/<slug>/.
+// Autoplay is muted + looped and is suppressed for prefers-reduced-motion
+// (the poster and native controls remain).
+interface Props {
+  slug: string;
+  width?: number;
+  height?: number;
+  caption?: string;
+  loop?: boolean;
+}
+const { slug, width = 1920, height = 1080, caption, loop = true } = Astro.props;
+const base = `/explainers/${slug}`;
+---
+
+<figure class="explainer">
+  <video
+    width={width}
+    height={height}
+    poster={`${base}/poster.jpg`}
+    muted
+    playsinline
+    controls
+    loop={loop}
+    preload="none"
+    data-explainer
+  >
+    <source src={`${base}/${slug}.webm`} type="video/webm" />
+    <source src={`${base}/${slug}.mp4`} type="video/mp4" />
+  </video>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<script>
+  // Play only while on screen; never for users who asked for reduced motion.
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduced) {
+    const io = new IntersectionObserver(
+      entries => {
+        for (const e of entries) {
+          const v = e.target as HTMLVideoElement;
+          if (e.isIntersecting) void v.play().catch(() => {});
+          else v.pause();
+        }
+      },
+      { threshold: 0.5 },
+    );
+    document.querySelectorAll<HTMLVideoElement>('video[data-explainer]').forEach(v => io.observe(v));
+  }
+</script>
+
+<style>
+  .explainer {
+    margin: var(--space-5) 0;
+  }
+  .explainer video {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: var(--bg-0);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .explainer figcaption {
+    margin-top: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    text-align: center;
+  }
+</style>

@@ -1,11 +1,9 @@
 ---
-import { getCollection } from 'astro:content';
+import { allWriteups } from '../../data/writeups';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import SectionHeading from '../../components/SectionHeading.astro';
 
-const writeups = (await getCollection('writeups', ({ data }) => !data.draft)).sort(
-  (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()
-);
+const writeups = await allWriteups();
 ---
 
 <BaseLayout
@@ -19,20 +17,20 @@ const writeups = (await getCollection('writeups', ({ data }) => !data.draft)).so
         {
           writeups.map((w) => (
             <li data-reveal>
-              <a class="entry" href={`/writeups/${w.id}/`}>
+              <a class="entry" href={w.href}>
                 <p class="date mono">
-                  {w.data.pubDate.toLocaleDateString('en-GB', {
+                  {w.pubDate.toLocaleDateString('en-GB', {
                     day: '2-digit',
                     month: 'short',
                     year: 'numeric',
                   })}
                 </p>
                 <div>
-                  <h2>{w.data.title}</h2>
-                  <p class="desc">{w.data.description}</p>
-                  {w.data.tags.length > 0 && (
+                  <h2>{w.title}</h2>
+                  <p class="desc">{w.description}</p>
+                  {w.tags.length > 0 && (
                     <ul class="tags">
-                      {w.data.tags.map((t) => (
+                      {w.tags.map((t) => (
                         <li class="tag">{t}</li>
                       ))}
                     </ul>
