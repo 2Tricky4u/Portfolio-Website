@@ -130,6 +130,70 @@ const HPARAMS = [
   ['parameters', 'sum of tensor sizes', '', '664', '8.03 B', 'counted below'],
 ];
 
+// Level 4: Pico's layer-0 cache after the decode step of "on", as printed by the reference
+// page. Each entry holds [kv 0, kv 1]. Rows 0 to 2 equal level 3's rotated keys and values.
+const CACHE = [
+  { pos: 0, piece: 'the', k: [[-0.524, -2.327], [-1.006, -2.076]], v: [[-1.509, 0.294], [-0.566, 0.126]] },
+  { pos: 1, piece: 'cat', k: [[1.523, 0.55], [-0.049, -0.385]], v: [[-0.685, -0.467], [0.167, 0.117]] },
+  { pos: 2, piece: 'sat', k: [[0.119, -0.943], [-0.165, -1.092]], v: [[0.178, 0.498], [0.605, 0.267]] },
+  { pos: 3, piece: 'on', k: [[1.805, 0.712], [1.801, 1.994]], v: [[-0.464, 0.062], [-0.774, 0.356]] },
+];
+const DECODE = {
+  q: [0.009, 0.061],
+  scores: [-0.104, 0.033, -0.04, 0.042],
+  probs: [0.229, 0.262, 0.244, 0.265],
+  out: [-0.605, 0.082],
+};
+// model, numbers per token per layer, bytes per token per layer, layers, per token, context, total
+const CACHE_SIZES = [
+  ['Pico', '2 · 2 · 2 = 8', '16 B', '1', '16 B', '8', '128 B'],
+  ['Llama-3-8B', '2 · 8 · 128 = 2 048', '4 KiB', '32', '128 KiB', '8 192', '1 GiB'],
+  ['Llama-2-7B (no grouping)', '2 · 32 · 128 = 8 192', '16 KiB', '32', '512 KiB', '8 192', '4 GiB'],
+];
+// An example cell table, drawn for this page (not recorded): sequence A holds "the cat sat on",
+// sequence B was copied from A's first two tokens and then continued with one token of its own.
+// Pico, head 0, the step of the token `on`: the rows it reads and the weight on each.
+const SUM_ROWS = [
+  ['the', '0', '0.229'],
+  ['cat', '1', '0.262'],
+  ['sat', '2', '0.244'],
+  ['on', '3', '0.265'],
+];
+
+// Recorded on Gemma-3-270m with llama.cpp's own cell dump (LLAMA_KV_CACHE_DEBUG=3), first 8 cells.
+// [cell, position, sequences, token]
+const CELLS_SHARED = [
+  ['0', '0', '0, 1', '<bos>'],
+  ['1', '1', '0, 1', 'the'],
+  ['2', '2', '0, 1', 'cat'],
+  ['3', '3', '0, 1', 'sat'],
+  ['4', '4', '0, 1', 'on'],
+  ['5', '5', '1', 'it'],
+  ['6', 'none', 'none', 'free'],
+  ['7', 'none', 'none', 'free'],
+];
+const CELLS_EDITED = [
+  ['0', '0', '0', '<bos>'],
+  ['1', '4', '0', '.'],
+  ['2', 'none', 'none', 'free'],
+  ['3', '1', '0', 'sat'],
+  ['4', '2', '0', 'on'],
+  ['5', 'none', 'none', 'free'],
+  ['6', '3', '0', 'me'],
+  ['7', 'none', 'none', 'free'],
+];
+// [cell, stream 0: position, token, stream 1: position, token]
+const CELLS_SPLIT = [
+  ['0', '0', '<bos>', '0', '<bos>'],
+  ['1', '1', 'the', '1', 'the'],
+  ['2', '2', 'cat', '2', 'cat'],
+  ['3', '3', 'sat', '3', 'sat'],
+  ['4', '4', 'on', '4', 'on'],
+  ['5', '5', 'me', '5', 'it'],
+  ['6', 'none', 'free', 'none', 'free'],
+  ['7', 'none', 'free', 'none', 'free'],
+];
+
 const LOOP_CODE = `// tokenize the prompt
 llama_tokenize(vocab, prompt.c_str(), prompt.size(),
                prompt_tokens.data(), prompt_tokens.size(), true, true);
@@ -160,7 +224,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   title="Token to Logit"
   description="How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with animated explainers."
   kicker="// explainer · llms"
-  meta={['levels 0 to 3', '33 clips', 'level 3 complete']}
+  meta={['levels 0 to 4', '41 clips', 'level 4 complete']}
   backHref="/writeups/"
   backLabel="writeups"
   variant="writeup"
@@ -2086,9 +2150,429 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 3.8b. Recorded, not typed in. First the four attention matrices Gemma-3-270m stores for block 0 (640 wide, 4 query heads of 256, 1 key and value head). Then block 0's tensors whose name contains kq, for a 4-token prompt: without flash attention the scores, the weights and the mix exist; with it only the merged output is left. In kq the first 256 is the number of cache cells the mask is padded to, not the head size, which happens to be 256 too. The first command takes a few seconds to answer. attn-shapes is a small measuring program written for this page."
   />
 
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-4">level 4</p>
+  <h2>The KV cache: what a decode step reuses</h2>
+  <p class="question">
+    Why is generating the fourth token cheap after the first three, what exactly is stored, and
+    how large does it get?
+  </p>
+
+  <p>
+    Step 3 of attention needs the key and the value of every earlier token. Those two vectors
+    depend only on that token's own state at that layer, never on a token that comes after it:
+    the causal mask of level 3 sees to that. So once they are computed they never change, and
+    they can be kept.
+  </p>
+  <p>
+    A <strong>decode step</strong> then works on one token only. It computes that token's query,
+    key and value, appends the key and the value to the stored ones, and reads all of them.
+    Without the store, every step would push all the earlier tokens through all the layers
+    again, and the total work would grow with the square of the length. With it, a step costs
+    one token's worth of matrix products plus one read of the store. The price is memory that
+    grows with the context. This store is the <strong>KV cache</strong>.
+  </p>
+
+  <ExplainerVideo
+    slug="kv-why"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 4.1. The keys and values are Pico's, for key/value head 0. Run again one step later, the rows of the, cat and sat come out the same, because the causal mask keeps them from reading on. The squares at the end are counted, not measured: one square is one token going through the layers at one step, for a text that grows by one token per step."
+  />
+
+  <h3 id="cache-rows">What is stored</h3>
+  <p>
+    Per layer there are two tables, one of keys and one of values, with one row per position.
+    A row holds one small vector per key/value head, so Pico's rows hold two vectors of two
+    numbers. The keys are stored after the turn for position (level 3, step 1d), which is why a
+    stored key never needs to be touched again.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Pico · layer 0 · the cache after the token on</caption>
+      <thead><tr><th>position</th><th>token</th><th>K · kv 0</th><th>K · kv 1</th><th>V · kv 0</th><th>V · kv 1</th></tr></thead>
+      <tbody>
+        {CACHE.map((r) => (
+          <tr class:list={{ follow: r.pos === 3 }}>
+            <th>{r.pos}</th><th class="piece">{r.piece}</th>
+            <td>{pair(r.k[0])}</td><td>{pair(r.k[1])}</td><td>{pair(r.v[0])}</td><td>{pair(r.v[1])}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Rows 0 to 2 were written while the prompt <code>the cat sat</code> was processed (the
+    <strong>prefill</strong>) and are never recomputed: they are the rotated keys and the values
+    of level 3. Row 3 is written by the step that follows.
+  </p>
+
+  <ExplainerVideo
+    slug="kv-rows"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 4.2. A key and a value are the same kind of data, a pair of numbers each; the clip draws the key as an arrow because it is matched by its direction, and the value as bars because it is mixed number by number. The key is turned for its position before it is stored, the value is not. All 32 numbers of the table are Pico's. In the last picture the 32 sheets and the 8 heads are exact, the ten row lines stand for 8 192 rows, and the 65 536 is counted, not measured."
+  />
+
+  <h3 id="decode-step">One decode step, by hand</h3>
+  <p>
+    The model has chosen <code>on</code> (id 4) as the next token. It sits at position 3. This
+    is everything head 0 does with it:
+  </p>
+  <ol>
+    <li>Look up its row of the embedding table and normalise it (levels 1 and 2).</li>
+    <li>
+      Project it to a query, a key and a value, and turn the query and the key by position 3
+      (cos −0.990, sin 0.141): q = {pair(DECODE.q)}, k = {pair(CACHE[3].k[0])},
+      v = {pair(CACHE[3].v[0])}.
+    </li>
+    <li>Append k and v to the cache as row 3.</li>
+    <li>
+      Score the query against the four cached keys and scale by 1/√2:
+      [{DECODE.scores.map(f3).join(', ')}]. Nothing is masked, because every cached position is
+      at or before position 3.
+    </li>
+    <li>Softmax: [{DECODE.probs.map(f3).join(', ')}].</li>
+    <li>Mix the four cached values with those weights: {pair(DECODE.out)}.</li>
+  </ol>
+  <p class="check mono">
+    check · score of on against the: (0.009·(−0.524) + 0.061·(−2.327)) · 0.7071 = −0.104 ·
+    output, first number: 0.229·(−1.509) + 0.262·(−0.685) + 0.244·0.178 + 0.265·(−0.464) = −0.605
+  </p>
+  <p>
+    One row goes in, four rows are read. The only work that involves other tokens is the row of
+    four scores. In this head the four weights are nearly equal, so the output is close to the
+    plain average of the value rows. Another head behaves differently: head 2, which reads
+    key/value head 1, puts 0.710 of its weight on the new token itself (the source page gives
+    only that one number for it). This is the row that the flash attention section of level 3
+    worked through two keys at a time.
+  </p>
+
+  <ExplainerVideo
+    slug="kv-step"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 4.3. The six steps above for head 0, with the source page's numbers. Two things are drawn specially: the query of on is only 0.062 long, so its dial is magnified 20 times, and the grey arrows show the query and the key before their turn, which the source page does not print (they are the printed ones turned back by 3 radians). The clip follows one head; the merge with the other heads is clip 3.5."
+  />
+
+  <h3 id="cache-size">Bytes per token, in one formula</h3>
+  <p>
+    A token adds one key row and one value row to every layer. Each row holds
+    <code>n_head_kv · d</code> numbers, where <code>d</code> is the head size, so:
+  </p>
+  <p class="check mono">
+    cache bytes = n_layer × 2 × n_head_kv × d × bytes per number × n_ctx
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>16-bit numbers (f16, the default) · 2 is for K and V</caption>
+      <thead><tr><th>model</th><th>numbers per token, per layer</th><th>bytes</th><th>layers</th><th>per token</th><th>context</th><th>cache</th></tr></thead>
+      <tbody>
+        {CACHE_SIZES.map((r) => (
+          <tr><th>{r[0]}</th>{r.slice(1).map((c, i) => <td class:list={{ follow: i === 5 }}>{c}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Llama-3-8B needs 1 GiB for a context of 8 192 tokens. At a context of 131 072 tokens (128k) the
+    same model needs 16 GiB, more than its weights take in a 4-bit file. Llama-2-7B has the
+    same width and depth but one key/value head per query head, and its cache is four times
+    larger: grouped-query attention (level 3) is a cache saving before it is anything else.
+  </p>
+  <p>
+    llama.cpp reserves the whole cache when the context is created, for the full
+    <code>n_ctx</code> (rounded up to a multiple of 256), and never grows it. What changes
+    while it runs is only which rows are in use.
+  </p>
+
+  <ExplainerVideo
+    slug="kv-size"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 4.4. Each factor of the formula is one dimension of clip 4.2's picture. In the second half the squares are to scale by area. Both comparisons are at contexts the models were not trained for (Llama-2-7B was trained for 4 096 tokens, Llama-3-8B for 8 192); they show what the formula gives. The weights file is the Q4_K_M build of Llama-3-8B-Instruct, 4.92 GB on Hugging Face, which is 4.6 GiB."
+  />
+
+  <h3 id="cache-shrink">Four ways to make it smaller</h3>
+  <p>Three belong to the model, and are fixed when it is trained:</p>
+  <ul>
+    <li>
+      <strong>Fewer key/value heads.</strong> Grouped-query attention shares one key/value head
+      among several query heads (4 in Llama-3); multi-query attention keeps a single one.
+    </li>
+    <li>
+      <strong>Fewer stored numbers.</strong> DeepSeek's latent attention (MLA) stores one
+      compressed row of 576 numbers per token instead of keys and values for every head, and
+      expands it when it is read.
+    </li>
+    <li>
+      <strong>Shorter reach.</strong> A layer with a sliding window only ever reads the last
+      <code>n_swa</code> positions, so its cache can be a small ring that is overwritten as the
+      text advances. Gemma-3 windows five layers out of every six.
+    </li>
+  </ul>
+  <p>
+    The fourth belongs to the program that runs the model: a cheaper number type for the
+    cache. llama.cpp takes one for the keys and one for the values (<code>-ctk</code>,
+    <code>-ctv</code>). An 8-bit type (<code>q8_0</code>) brings Llama-3-8B's 1 GiB down to
+    0.53 GiB. A quantised value cache needs flash attention to be on.
+  </p>
+
+  <ExplainerVideo
+    slug="kv-shrink"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 4.5. The four ways, each with the name of its technique. Way 1 draws the query heads to show why sharing shrinks the cache: queries are not stored. Its MQA picture on 32 query heads is a what-if; Gemma-3-270m is a real model built that way. Way 2's 40 960 is computed from DeepSeek-V3's published sizes. Ways 3 and 4 are measured: llama.cpp reported 144, 39 and 20.7 MiB for Gemma-3-270m at a context of 8 192. The worked example of way 4 applies q8_0's rule to Pico's own cached numbers."
+  />
+
+  <h3 id="cells">Positions versus slots</h3>
+  <p>
+    The mask of level 3 is written in positions: token 3 may read positions 0 to 3. A cache is
+    memory, and memory is written in rows. So far the two were the same number: the row of
+    position 3 lay in slot 3 of the cache. They do not have to be.
+  </p>
+  <p>
+    A step reads the cache as a sum: the value of each row times the weight on that row, added
+    up. A sum does not depend on the order of its terms. Take Pico's token <code>on</code> in
+    head 0, the step shown above:
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Pico, head 0, the token <code>on</code> · the output is the sum of weight × value over these rows: [−0.605, 0.082]</caption>
+      <thead><tr><th>row of</th><th>position</th><th>weight</th></tr></thead>
+      <tbody>
+        {SUM_ROWS.map((r) => (
+          <tr><th>{r[0]}</th><td>{r[1]}</td><td>{r[2]}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Put these four rows in any other slots and the output is the same, because the same four
+    terms are added. A row only has to bring its position along. The position is where the
+    token is in its text: it was turned into the key before the key was stored, and it decides
+    what the mask lets through. The <strong>slot</strong> is where the row lies in memory, and
+    any free one will do.
+  </p>
+  <p>
+    So a cache can write the position beside the row, as a label, instead of using the row's
+    place. Rows then never have to move: a text can be continued, shared with a second text,
+    or shortened by changing labels. This holds for any KV cache. What follows is how one
+    program, llama.cpp, does it.
+  </p>
+
+  <h4>In llama.cpp: cells, in one table</h4>
+  <p>
+    llama.cpp calls a slot a <strong>cell</strong>. Beside the rows it keeps a table
+    (<code>llama_kv_cells</code>) with one entry per cell: the position its row holds, and the
+    set of sequences (texts being continued) the row belongs to. In the default,
+    <strong>unified</strong> mode (<code>kv_unified = true</code>) there is one table for every
+    sequence. The table below is recorded from a run with two sequences. Sequence 0 is
+    <code>the cat sat on</code>; it was copied to sequence 1, which then went on with a token
+    of its own.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>The first 8 of 512 cells · Gemma-3-270m, one layer · recorded with llama.cpp's own dump of the table</caption>
+      <thead><tr><th>cell</th><th>position</th><th>sequences</th><th>token</th></tr></thead>
+      <tbody>
+        {CELLS_SHARED.map((r) => (
+          <tr class:list={{ masked: r[3] === 'free' }}><th>{r[0]}</th><td>{r[1]}</td><td>{r[2]}</td><td>{r[3]}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li>
+      <strong>Writing</strong> a token means choosing free cells and writing the new rows
+      there. The rows of one sequence need not be next to each other.
+    </li>
+    <li>
+      <strong>Copying</strong> sequence 0 to sequence 1
+      (<code>llama_memory_seq_cp</code>) copied no row. It added sequence 1 to the labels of
+      cells 0 to 4. The shared start is stored once.
+    </li>
+    <li>
+      <strong>Reading</strong> means taking the used part of the table as one block and
+      building the mask from the labels: a cell is readable if it is in use, belongs to the
+      token's sequence, and holds a position the token may see. An empty cell, another
+      sequence's cell and a later position all get −∞. Here the next token of sequence 0 may
+      read cells 0 to 4 and not cell 5.
+    </li>
+  </ul>
+  <p>
+    The run then continued. Sequence 0 got its own token at position 5, which took cell 6.
+    Sequence 1 was removed (<code>llama_memory_seq_rm</code>), positions 1 and 2 were cut out
+    of sequence 0, the rest was shifted down by 2 (<code>llama_memory_seq_add</code>), and one
+    more token was added. This is the table after that:
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>The same 8 cells after removing sequence 1, cutting positions 1 and 2, shifting by −2 and adding one token · recorded</caption>
+      <thead><tr><th>cell</th><th>position</th><th>sequences</th><th>token</th></tr></thead>
+      <tbody>
+        {CELLS_EDITED.map((r) => (
+          <tr class:list={{ masked: r[3] === 'free' }}><th>{r[0]}</th><td>{r[1]}</td><td>{r[2]}</td><td>{r[3]}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li>
+      <strong>Removing</strong> clears a sequence from the labels. A cell with no sequence left
+      is free again; its old numbers stay in the row until something overwrites them.
+    </li>
+    <li>
+      <strong>Shifting</strong> rewrites position labels: cells 3, 4 and 6 went from positions
+      3, 4, 5 to 1, 2, 3 without moving. Their keys were stored already turned for the old
+      position, so llama.cpp turns the stored keys by the difference at the next call. Values
+      carry no position and are left alone.
+    </li>
+    <li>
+      The new token, position 4, took the first free cell, cell 1. Positions and cells no
+      longer run in the same order, and the labels are the only link between them.
+    </li>
+  </ul>
+
+  <h4>In llama.cpp: one table per sequence</h4>
+  <p>
+    The other mode is <strong>split</strong> (<code>kv_unified = false</code>). The cells are
+    divided between the sequences: each sequence gets a table and rows of its own, called a
+    <strong>stream</strong>. With a context of 512 and two sequences that is two streams of
+    256 cells. Streams share nothing, so the same copy call now has to copy the rows
+    themselves: llama.cpp copies the whole K and V buffer of the stream, in every layer, and
+    only accepts whole-sequence copies between streams.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>The same two texts in split mode · the first 8 of 256 cells of each stream · recorded</caption>
+      <thead><tr><th>cell</th><th>stream 0: position</th><th>token</th><th>stream 1: position</th><th>token</th></tr></thead>
+      <tbody>
+        {CELLS_SPLIT.map((r) => (
+          <tr class:list={{ masked: r[2] === 'free' }}><th>{r[0]}</th><td>{r[1]}</td><td>{r[2]}</td><td>{r[3]}</td><td>{r[4]}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The two texts take 12 cells here, against 7 in unified mode: their shared start lies in
+    memory twice. In return a step only reads the stream of its own sequence, so there are no
+    rows of other sequences to mask. llama.cpp's header gives the rule of thumb: try split
+    mode when there are several sequences and they do not share a large prefix. In both modes
+    a position is a label on a cell, not the place of its row.
+  </p>
+  <p>
+    A real llama.cpp cache has at least 256 cells per stream, since the context size is
+    rounded up to a multiple of 256.
+  </p>
+
+  <ExplainerVideo
+    slug="kv-cells"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 4.6. Three parts, named by the red tag. The idea, on Pico's own step: the same rows in other slots give the same sum. Then llama.cpp's unified mode and its split mode on Gemma-3-270m: every table with a dump under it is llama.cpp's own output, recorded while the calls shown were made. The states between two dumps follow from the ones around them."
+  />
+
+  <h3 id="llamacpp-4">In llama.cpp</h3>
+  <p>
+    Names and line numbers are from llama.cpp master at 94f3af3d0 (22 Nov 2026). The source
+    page gives this table for an older commit; two of its names have since changed
+    (<code>set_input_kq_mask</code> is now <code>set_input_attn_mask</code>, and the tensor
+    names carry a tag).
+  </p>
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>name in the code</th><th>where</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>the cache object</td>
+          <td><code>llama_kv_cache</code> behind the <code>llama_memory_i</code> interface; created by <code>llama_model::create_memory</code>, which picks the kind per architecture (plain, one with a ring for windowed layers, DeepSeek's, recurrent, hybrid)</td>
+          <td><code>src/llama-kv-cache.h:20</code>, <code>src/llama-memory.h:104</code>, <code>src/llama-model.cpp:3027</code></td>
+        </tr>
+        <tr>
+          <td>the rows</td>
+          <td>per layer two tensors named <code>cache_k_l%d</code> and <code>cache_v_l%d</code> (the format is <code>"cache_%sk_l%d"</code>, with a tag that is empty for the plain cache); ggml <code>ne = [n_embd_k_gqa, kv_size, n_stream]</code>, one row of <code>n_head_kv·d</code> numbers per cell</td>
+          <td><code>src/llama-kv-cache.cpp:233-237</code></td>
+        </tr>
+        <tr>
+          <td>the cells</td>
+          <td><code>class llama_kv_cells</code>: per cell a position <code>pos</code>, a set of sequences <code>seq</code> (a <code>std::bitset</code>), a pending <code>shift</code>; the set of cells in <code>used</code></td>
+          <td><code>src/llama-kv-cells.h:76</code>, <code>:620-645</code></td>
+        </tr>
+        <tr>
+          <td>choosing cells for a batch</td>
+          <td><code>find_slot(ubatch, cont)</code> picks the cells, <code>apply_ubatch</code> writes the labels</td>
+          <td><code>src/llama-kv-cache.cpp:935</code>, <code>:1134</code></td>
+        </tr>
+        <tr>
+          <td>writing the new rows</td>
+          <td><code>cpy_k</code>, <code>cpy_v</code>: <code>ggml_set_rows(k, k_cur, k_idxs)</code> with 64-bit cell indices (<code>I64</code>) for the batch's tokens</td>
+          <td><code>src/llama-kv-cache.cpp:1482-1571</code> (<code>:1514</code>), indices <code>:1576</code></td>
+        </tr>
+        <tr>
+          <td>reading the cache</td>
+          <td><code>get_k</code>, <code>get_v</code>: a <code>ggml_view_4d</code> over the first <code>n_kv</code> cells; <code>get_n_kv</code> rounds the highest used cell up to a multiple of 256 so that the graph keeps its shape from step to step</td>
+          <td><code>src/llama-kv-cache.cpp:1406-1450</code>, <code>:1297-1311</code></td>
+        </tr>
+        <tr>
+          <td>the mask from positions</td>
+          <td><code>set_input_attn_mask</code> fills <code>[n_kv, n_tokens]</code> from each cell's position and sequences: empty cell, other sequence, later position and the window rule all give −∞</td>
+          <td><code>src/llama-kv-cache.cpp:1907</code>, rules <code>:1702-1866</code></td>
+        </tr>
+        <tr>
+          <td>size and number types</td>
+          <td><code>llama_context_params.n_ctx</code> (rounded up to 256), <code>type_k</code>, <code>type_v</code>, <code>n_seq_max</code>, <code>kv_unified</code>, <code>swa_full</code>; on the command line <code>-c</code>, <code>-ctk</code>, <code>-ctv</code>. The size is printed when the context is created</td>
+          <td><code>include/llama.h:378-426</code>, <code>src/llama-context.cpp:409</code>, <code>common/arg.cpp:1622</code>, <code>:2421</code>, <code>:2434</code>, <code>src/llama-kv-cache.cpp:287</code></td>
+        </tr>
+        <tr>
+          <td>editing by sequence</td>
+          <td><code>llama_memory_seq_rm</code>, <code>llama_memory_seq_cp</code>, <code>llama_memory_seq_keep</code>, <code>llama_memory_seq_add</code>, <code>llama_memory_seq_div</code>, <code>llama_memory_seq_pos_min</code>, <code>llama_memory_seq_pos_max</code>, <code>llama_memory_clear</code></td>
+          <td><code>include/llama.h:773-834</code>, <code>src/llama-kv-cache.cpp:437-700</code></td>
+        </tr>
+        <tr>
+          <td>one table or one per sequence</td>
+          <td><code>n_stream = unified ? 1 : n_seq_max</code>; a <code>llama_kv_cells</code> per stream in <code>v_cells</code>, sequences mapped by <code>seq_to_stream</code>; each stream has <code>n_ctx / n_seq_max</code> cells. <code>seq_cp</code> inside one stream only adds a label; across streams it queues a copy of the stream's buffers, done by <code>update</code> with <code>ggml_backend_tensor_copy</code></td>
+          <td><code>src/llama-kv-cache.cpp:85</code>, <code>:142-153</code>, <code>:494-560</code>, <code>:861-890</code>, <code>src/llama-context.cpp:414</code>, <code>include/llama.h:426</code></td>
+        </tr>
+        <tr>
+          <td>saving and restoring</td>
+          <td><code>llama_state_get_data</code>, <code>llama_state_seq_get_data</code> and the file variants; the server's prompt cache is built on these</td>
+          <td><code>include/llama.h:848-885</code></td>
+        </tr>
+        <tr>
+          <td>encoders and recurrent models</td>
+          <td>no cache: <code>build_attn_inp_no_cache</code>; a recurrent state instead: <code>llama_memory_recurrent</code> with <code>r_l</code> and <code>s_l</code> (level 8)</td>
+          <td><code>src/llama-graph.cpp:3252</code>, <code>src/llama-memory-recurrent.h:117-118</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="kv-llamacpp"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 4.7. llama.cpp's own lines on the left (abridged: omitted lines are marked // ...), and on the right what they do to the table of clip 4.6, for one real step of its run: sequence 0's token me. Then three close-ups: ggml_set_rows writing the new row into the row its index names, the view over the stream's memory to scale (256 of 512 cells; n_kv is the 7 cells in use rounded up to a multiple of 256), and the mask filled rule by rule. The table is recorded; the mask and the sizes follow from it and from the model's sizes. Rows are drawn as bars, without their numbers."
+  />
+
+  <ExplainerVideo
+    slug="kv-llamacpp-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 4.8. Recorded, not typed in. The first two commands print the size llama.cpp reports for Gemma-3-270m's cache at a context of 8 192: 24 + 15 = 39 MiB with 16-bit numbers and 12.75 + 7.97 = 20.72 MiB as q8_0. The two lines per run are its two caches, 3 full layers and 15 windowed ones (clip 4.5). The third measures what the cache saves on this laptop's CPU: after a prompt of 256 tokens a new token took 12.4 ms with the cache and 491.2 ms when the whole text had to be recomputed, 40 times the work. The times are those of this one run and depend on the machine; kv-size and kv-time are small measuring programs written for this page."
+  />
+
   <p class="note mono">
-    Adapted from the reference page "Token to Logit", levels 0 to 3. Level 3 has its text and
-    figures and all of its clips. Levels 4 to 10 are not on this page yet.
+    Adapted from the reference page "Token to Logit", levels 0 to 4. Level 4 has its text and
+    figures and all of its clips. Levels 5 to 10 are not on this page yet.
   </p>
 </ProseLayout>
 
