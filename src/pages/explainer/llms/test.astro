@@ -194,6 +194,41 @@ const CELLS_SPLIT = [
   ['7', 'none', 'free', 'none', 'free'],
 ];
 
+// Level 5: Pico's feed-forward part for token 2 ("sat"), as printed by the reference page.
+// g and u are the two widened vectors, a = SiLU(g) ⊙ u; the page prints SiLU(g) for units 0, 1 and 2
+// (0.888, −0.266, 0.727), the other nine are computed here with the same formula.
+const FFN = {
+  g: [1.165, -0.96, 0.996, -0.391, 0.923, 1.055, 0.144, -0.561, -1.342, -0.1, 1.485, -0.088],
+  u: [0.086, -0.619, 2.194, -1.709, 1.056, 0.631, 0.284, 0.838, -1.116, -2.067, 0.381, -0.875],
+  a: [0.076, 0.164, 1.596, 0.269, 0.697, 0.494, 0.022, -0.171, 0.31, 0.098, 0.461, 0.037],
+};
+const silu = (x: number) => x / (1 + Math.exp(-x));
+const FFN_UNITS = FFN.g.map((g, i) => ({ i, g, s: silu(g), u: FFN.u[i], a: FFN.a[i] }));
+// Unit 0: its column of W_gate and of W_up; output feature 0: its column of W_down.
+const UNIT0 = {
+  gate: [0.2, 0.5, -0.4, 0.3, 0.2, 0.3, -0.5, -0.5],
+  up: [0.0, 0.0, 0.2, -0.5, -0.1, 0.4, 0.4, 0.0],
+};
+const WDOWN0 = [0.0, 0.4, -0.3, 0.4, 0.1, 0.1, 0.0, -0.4, 0.2, 0.1, 0.2, -0.4];
+const WDOWN0_PRODUCTS = ['0', '0.066', '−0.479', '0.108', '0.070', '0.049', '0', '0.068', '0.062', '0.010', '0.092', '−0.015'];
+const ACTIVATIONS = [
+  ['ReLU', 'max(0, x·W_up)', '2', 'the original transformer, OPT'],
+  ['GELU', 'h·Φ(h) with h = x·W_up, Φ the Gaussian CDF (a tanh approximation is common)', '2', 'GPT-2, BERT, Phi'],
+  ['SiLU, also called Swish', 'h·σ(h) with h = x·W_up', '2', 'rare on its own'],
+  ['SwiGLU', 'SiLU(x·W_gate) ⊙ (x·W_up)', '3', 'LLaMA, Mistral, Qwen, DeepSeek'],
+  ['GEGLU', 'GELU(x·W_gate) ⊙ (x·W_up)', '3', 'Gemma'],
+  ['ReLU²', 'ReLU(x·W_up)²', '2', 'Nemotron, Primer-style models'],
+  ['SwiGLU-OAI', 'SwiGLU with a clamped gate, a bias and a factor α; used inside the experts', '3', 'GPT-OSS'],
+];
+// The reference page's router example. The four logits were made up for its figure (Pico has no
+// experts); the softmax, the top 2 and the renormalised weights are computed from them.
+const ROUTER = [
+  { e: 0, logit: -0.843, p: 0.035, w: '' },
+  { e: 1, logit: -0.383, p: 0.055, w: '0.061' },
+  { e: 2, logit: 2.36, p: 0.858, w: '0.939' },
+  { e: 3, logit: -0.444, p: 0.052, w: '' },
+];
+
 const LOOP_CODE = `// tokenize the prompt
 llama_tokenize(vocab, prompt.c_str(), prompt.size(),
                prompt_tokens.data(), prompt_tokens.size(), true, true);
@@ -224,7 +259,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   title="Token to Logit"
   description="How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with animated explainers."
   kicker="// explainer · llms"
-  meta={['levels 0 to 4', '41 clips', 'level 4 complete']}
+  meta={['levels 0 to 5', '50 clips', 'level 5 complete']}
   backHref="/writeups/"
   backLabel="writeups"
   variant="writeup"
@@ -2570,9 +2605,350 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 4.8. Recorded, not typed in. The first two commands print the size llama.cpp reports for Gemma-3-270m's cache at a context of 8 192: 24 + 15 = 39 MiB with 16-bit numbers and 12.75 + 7.97 = 20.72 MiB as q8_0. The two lines per run are its two caches, 3 full layers and 15 windowed ones (clip 4.5). The third measures what the cache saves on this laptop's CPU: after a prompt of 256 tokens a new token took 12.4 ms with the cache and 491.2 ms when the whole text had to be recomputed, 40 times the work. The times are those of this one run and depend on the machine; kv-size and kv-time are small measuring programs written for this page."
   />
 
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-5">level 5</p>
+  <h2>The feed-forward part, and experts</h2>
+  <p class="question">
+    Attention moved information between tokens. What does the rest of the block do, where most
+    of the weights are, and how do mixture-of-experts models use only a part of it per token?
+  </p>
+
+  <p>
+    Each block has two readers of the stream (level 2). Attention is the one that looks at other
+    tokens. The <strong>feed-forward part</strong> is the other one, and it looks at nothing
+    but its own token: the same three matrices are applied to every position separately, and
+    no number crosses from one token to another. It takes the token's vector of
+    <code>n_embd</code> numbers, <strong>widens</strong> it to <code>n_ff</code> numbers,
+    bends them with a function that is not a straight line, and <strong>narrows</strong> the
+    result back to <code>n_embd</code> numbers, which are added to the stream.
+  </p>
+  <p>
+    This is where most of the weights are. In the count of level 0, one block of Llama-3-8B has
+    41.9 M numbers in its four attention matrices and 176.2 M in its three feed-forward
+    matrices, so about four fifths of a block. The often-quoted "two thirds" is the same count
+    for GPT-2's shape, where attention's four matrices are all <code>n_embd × n_embd</code> and
+    two feed-forward matrices are four times as wide: <code>8 / (4 + 8)</code>.
+  </p>
+
+  <ExplainerVideo
+    slug="ffn-where"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5.1. A token is drawn as 8 circles, one per number, with Pico's values. The shares on sat's arrows are those of head 0 (level 3); the other three heads have their own. After attention the page follows only sat, so the circles of the and cat are grey rings from there on. The network is drawn with one step up; Pico's has two, the gate and the up matrix, which the next clip opens. In the second half each model is drawn at its own scale, a matrix as high as n_embd, and biases and norm gains are left out. GPT-2's numbers are computed from its published shape."
+  />
+
+  <h3 id="ffn-steps">Widen, gate, narrow</h3>
+  <p>
+    Pico's block has <code>n_embd = 8</code> and <code>n_ff = 12</code>. Level 2 followed the
+    token <code>sat</code> through the block and stopped at the feed-forward part's door: its
+    input <code>x̂₁</code> (the stream after attention, normalised) and its output
+    <code>f</code> were given, the inside was a box. This is the inside.
+  </p>
+  <ol>
+    <li>
+      <strong>Widen, twice.</strong> Two matrices of <code>[8 × 12]</code> each turn the 8
+      numbers into 12: <code>g = x̂₁ · W_gate</code> and <code>u = x̂₁ · W_up</code>. Each of
+      the 12 is one dot product of <code>x̂₁</code> with one column.
+    </li>
+    <li>
+      <strong>Gate.</strong> <code>g</code> goes through the function
+      <code>SiLU(g) = g · σ(g) = g / (1 + e<sup>−g</sup>)</code>. For a large positive
+      <code>g</code> it returns almost <code>g</code>, for a large negative one almost 0, and
+      in between it dips a little below 0. Then the two vectors are multiplied number by
+      number: <code>a = SiLU(g) ⊙ u</code>. One vector acts as a soft switch on the other.
+    </li>
+    <li>
+      <strong>Narrow.</strong> A third matrix of <code>[12 × 8]</code> turns the 12 numbers
+      back into 8: <code>f = a · W_down</code>. <code>f</code> is added to the stream.
+    </li>
+  </ol>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Pico · block 0 · the token sat · the twelve hidden units</caption>
+      <thead><tr><th>unit</th>{FFN_UNITS.map((r) => <th>{r.i}</th>)}</tr></thead>
+      <tbody>
+        <tr><th>g = x̂₁ · W_gate</th>{FFN_UNITS.map((r) => <td>{f3(r.g)}</td>)}</tr>
+        <tr><th>SiLU(g)</th>{FFN_UNITS.map((r) => <td>{f3(r.s)}</td>)}</tr>
+        <tr><th>u = x̂₁ · W_up</th>{FFN_UNITS.map((r) => <td>{f3(r.u)}</td>)}</tr>
+        <tr><th>a = SiLU(g) ⊙ u</th>{FFN_UNITS.map((r) => <td class:list={{ follow: r.i === 2 }}>{f3(r.a)}</td>)}</tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>In and out · both rows were already in level 2</caption>
+      <tbody>
+        <tr><th>x̂₁</th>{BLOCK.x1Hat.map((x) => <td>{f3(x)}</td>)}</tr>
+        <tr><th>f = a · W_down</th>{BLOCK.f.map((x) => <td>{f3(x)}</td>)}</tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="ffn-steps"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5.2. The table above, in motion, as bars: the same height is the same size in every chart. The curve is SiLU itself, plotted, with the twelve numbers of g moving onto it; the outlined bars show g before the gate. Only units 2 and 1 carry their numbers on screen; all twelve are in the table. This gated form, SiLU on one list times the other, is called SwiGLU."
+  />
+
+  <h3 id="ffn-unit">One hidden unit</h3>
+  <p>
+    Each of the 12 hidden units is two things. It is a <strong>detector</strong>: its column of
+    <code>W_gate</code> and its column of <code>W_up</code> are two patterns it compares the
+    token with, and it fires when both answers are large with the same sign. And it is a
+    <strong>write-back</strong>: its row of <code>W_down</code> is what it adds to the stream,
+    in proportion to how hard it fired. Unit 0, checked by hand:
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Unit 0 · its two columns against x̂₁</caption>
+      <thead><tr><th></th>{UNIT0.gate.map((_, c) => <th>d{c}</th>)}<th>dot with x̂₁</th></tr></thead>
+      <tbody>
+        <tr><th>x̂₁</th>{BLOCK.x1Hat.map((x) => <td>{f3(x)}</td>)}<td></td></tr>
+        <tr><th>W_gate[:, 0]</th>{UNIT0.gate.map((x) => <td>{fmt(x)}</td>)}<td class="follow">1.165</td></tr>
+        <tr><th>W_up[:, 0]</th>{UNIT0.up.map((x) => <td>{fmt(x)}</td>)}<td class="follow">0.086</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="check mono">
+    check · SiLU(1.165) = 1.165 / (1 + e<sup>−1.165</sup>) = 1.165 × 0.762 = 0.888 ;
+    a₀ = 0.888 × 0.086 = 0.076
+  </p>
+  <p>
+    Unit 0 has its gate wide open and almost nothing to pass. Unit 2 fires hardest
+    (<code>a₂ = 1.596</code>): its gate is open (0.996, SiLU 0.727) and its up value is large
+    (2.194). Unit 1 has a negative gate (−0.960, SiLU −0.266) and a negative up value (−0.619),
+    and the two signs cancel: it still contributes 0.164. That dip below 0 is the difference
+    between SiLU and a plain switch.
+  </p>
+  <p>
+    The other direction is the same sum turned around. Output number 0 of <code>f</code> is
+    the twelve activations against one column of <code>W_down</code>:
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Output number 0 · one column of W_down against a</caption>
+      <thead><tr><th>unit</th>{WDOWN0.map((_, c) => <th>{c}</th>)}<th>sum</th></tr></thead>
+      <tbody>
+        <tr><th>W_down[:, 0]</th>{WDOWN0.map((x) => <td>{fmt(x)}</td>)}<td></td></tr>
+        <tr><th>a</th>{FFN.a.map((x) => <td>{f3(x)}</td>)}<td></td></tr>
+        <tr><th>products</th>{WDOWN0_PRODUCTS.map((x, c) => <td class:list={{ follow: c === 2 }}>{x}</td>)}<td class="follow">0.032</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Most of what the feed-forward part writes into number 0 here comes from unit 2, and it is
+    negative; the other units nearly cancel it. In a trained model this pairing of "what I
+    look for" with "what I add" is where most factual associations are stored.
+  </p>
+
+  <ExplainerVideo
+    slug="ffn-unit"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5.3. The network of clip 5.1 stays on the left; the unit being discussed has a red ring. Unit 0's two sets of incoming lines are drawn side by side, amber for W_gate's weights and teal for W_up's, each with its own lane of products and its sum. The products of those two lanes are computed here from the two printed columns and add up to the page's 1.165 and 0.086; the twelve products on the way down are the page's own. The page prints one column of W_down, so of unit 2's eight outgoing weights only the first is known: the other seven lines carry no number. The last part adds f onto sat's place in the stream with Pico's numbers from level 2."
+  />
+
+  <h3 id="ffn-acts">The shape of the gate</h3>
+  <p>
+    Models differ in the function in the middle and in whether there is a second widening
+    matrix to gate with. The older form has two matrices: widen, bend, narrow. The
+    <strong>gated</strong> form has three, and multiplies two widened vectors, one of them
+    bent. LLaMA's is the gated form with SiLU, called <strong>SwiGLU</strong>.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Feed-forward forms in use · x is the token's vector</caption>
+      <thead><tr><th>name</th><th>the hidden vector</th><th>matrices</th><th>models</th></tr></thead>
+      <tbody>
+        {ACTIVATIONS.map((r) => (
+          <tr class:list={{ follow: r[0] === 'SwiGLU' }}><th>{r[0]}</th><td>{r[1]}</td><td>{r[2]}</td><td>{r[3]}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The width goes with the form. GPT-2 uses two matrices at <code>4 × n_embd</code>. A gated
+    form with three matrices costs the same number of weights at two thirds of that width,
+    <code>4 × 2/3 = 2.7</code>, which is Llama-2-7B's ratio (11 008 / 4 096). Later models
+    moved off that rule: Llama-3-8B is at 3.5 (14 336 / 4 096). Pico's 12 is 1.5 times its 8.
+    At Llama-3-8B's size each of the three matrices is 4 096 × 14 336 = 58.7 M numbers.
+  </p>
+
+  <ExplainerVideo
+    slug="ffn-acts"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5.4. SiLU on Pico's twelve numbers is the model's real step; ReLU and GELU on the same numbers are what-ifs computed for the clip. In the grid of names, ReGLU is not in the table above: it is one of the forms llama.cpp lists. The width is counted on a toy network of 3 numbers, not on Pico: 12 plain units and 8 gated units both come to 72 weights. The last picture is one block as in level 2, without its two norms."
+  />
+
+  <h3 id="moe">Experts: many feed-forward parts, few per token</h3>
+  <p>
+    A <strong>mixture-of-experts</strong> model keeps many feed-forward parts per block, the
+    <strong>experts</strong>, and sends each token through only a few of them. The weights
+    grow with the number of experts; the work per token grows only with the number used.
+  </p>
+  <p>
+    The choice is made by a <strong>router</strong>: one more small matrix,
+    <code>[n_embd × n_expert]</code>, which turns the token's vector into one score per expert.
+    The scores go through a softmax, the <code>k</code> largest are kept
+    (<code>k = n_expert_used</code>), their probabilities are rescaled to sum to 1, and the
+    outputs of the chosen experts are added with those weights. Some models add one or more
+    <strong>shared experts</strong> that every token goes through, with weight 1.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>A router with 4 experts, 2 used · the four scores are made up for this example (Pico has no experts); the arithmetic is real</caption>
+      <thead><tr><th>expert</th><th>score</th><th>softmax</th><th>kept</th><th>weight</th></tr></thead>
+      <tbody>
+        {ROUTER.map((r) => (
+          <tr class:list={{ masked: r.w === '' }}>
+            <th>{r.e}</th><td>{f3(r.logit)}</td><td>{f3(r.p)}</td><td>{r.w === '' ? 'no' : 'yes'}</td><td>{r.w}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p class="check mono">
+    check · 0.858 / (0.858 + 0.055) = 0.939 ; f = 0.939 · FFN₂(x̂₁) + 0.061 · FFN₁(x̂₁)
+    (+ FFN_shared(x̂₁) if the model has one)
+  </p>
+  <p>
+    Mixtral 8×7B has 8 experts and uses 2: 46.7 B weights, of which 12.9 B work on any one
+    token. DeepSeek-V3 has 256 experts and uses 8, plus 1 shared.
+  </p>
+
+  <ExplainerVideo
+    slug="moe-router"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5.5. The four scores are the made-up ones of the table above; the row &quot;e to the score&quot; and the running sum are computed from them. The experts' outputs are drawn without values, because Pico has no experts. Which squares are lit in the pictures of Mixtral and DeepSeek-V3, and for the three tokens at the end, is an illustration: only the counts are the models' own."
+  />
+
+  <p>
+    Different tokens pick different experts. For a batch of tokens the expert matrices can
+    therefore not be applied as one matrix product: each token has to be multiplied by its own
+    few matrices, picked out of the stack by number. That operation, a matrix product with a
+    list of matrix numbers per token, is the one new piece of arithmetic experts need.
+  </p>
+
+  <ExplainerVideo
+    slug="moe-batch"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5.6. Only sat's row of the grid comes from the table above; the choices of the, cat and on are an example, and their weights are shown as &quot;× w&quot; without numbers. The strips carry no values, only lengths: 8 cells for a token, 12 for the widened list. The line &quot;product( stack, matrix numbers, batch )&quot; is a description, not a function of any library."
+  />
+
+  <h3 id="moe-choices">Routing choices</h3>
+  <p>
+    The feed-forward part inside an expert is the one above. What varies from model to model is
+    the routing around it:
+  </p>
+  <ul>
+    <li>
+      <strong>The weights of the chosen experts</strong> are either rescaled to sum to 1, or
+      left as they are and multiplied by a fixed factor.
+    </li>
+    <li>
+      <strong>The scoring function</strong> is a softmax over all experts, or a sigmoid per
+      expert, in which case the scores do not compete. DeepSeek-V3 uses the sigmoid and adds a
+      learned number per expert before choosing, so that all experts get used.
+    </li>
+    <li>
+      <strong>Groups.</strong> The experts are split into groups, the best groups are chosen
+      first, and the top <code>k</code> are taken only inside them.
+    </li>
+    <li>
+      <strong>Shared experts</strong>: none, one, or several that are always on.
+    </li>
+    <li>
+      <strong>Dense first layers</strong>: some models keep an ordinary feed-forward part in
+      their first few blocks and use experts only after them.
+    </li>
+  </ul>
+
+  <ExplainerVideo
+    slug="moe-choices"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5.7. The strip under the title is the router of clip 5.5 as steps; each choice rings the step it changes. Two sets of numbers are made up for the clip and say so on screen: the learned number per expert in choice 2, and the 8 shares in choice 3. DeepSeek-V3's settings (256 experts, 8 used, 1 shared, 8 groups of which 4 are kept, a factor of 2.5, 3 ordinary first blocks) are from its published configuration."
+  />
+
+  <h3 id="llamacpp-5">In llama.cpp</h3>
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>name in the code</th><th>where</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>the three matrices</td>
+          <td>GGUF tensors <code>blk.%d.ffn_gate.weight</code>, <code>blk.%d.ffn_up.weight</code>, <code>blk.%d.ffn_down.weight</code>, loaded as <code>layer.ffn_gate</code> (w1), <code>layer.ffn_up</code> (w3), <code>layer.ffn_down</code> (w2); ggml <code>ffn_up</code>: <code>ne = [n_embd, n_ff]</code>, <code>ffn_down</code>: <code>[n_ff, n_embd]</code></td>
+          <td><code>src/llama-arch.cpp:556-558</code>, <code>src/llama-model.h:360-362</code></td>
+        </tr>
+        <tr>
+          <td>hidden width</td>
+          <td><code>hparams.n_ff(il)</code>, one value per layer in <code>n_ff_arr</code>; GGUF key <code>%s.feed_forward_length</code></td>
+          <td><code>src/llama-hparams.h:114</code>, <code>:495</code>, <code>src/llama-arch.cpp:234</code></td>
+        </tr>
+        <tr>
+          <td>the feed-forward part</td>
+          <td><code>build_ffn(cur, up, up_b, up_s, gate, gate_b, gate_s, down, down_b, down_s, act_scales, type_op, type_gate, il)</code>. LLaMA calls it with <code>LLM_FFN_SILU, LLM_FFN_PAR</code> (gate parallel to up: SwiGLU, computed by the fused <code>ggml_swiglu_split</code>); Gemma-3 with <code>LLM_FFN_GELU, LLM_FFN_PAR</code> (<code>ggml_geglu_split</code>). <code>LLM_FFN_SEQ</code> is a gate applied after up</td>
+          <td><code>src/llama-graph.cpp:2108-2285</code>, <code>src/models/llama.cpp:177-182</code>, <code>src/models/gemma3.cpp:158-163</code></td>
+        </tr>
+        <tr>
+          <td>the functions</td>
+          <td><code>enum llm_ffn_op_type</code>: <code>LLM_FFN_SILU</code>, <code>_GELU</code>, <code>_GELU_ERF</code>, <code>_RELU</code>, <code>_RELU_SQR</code>, <code>_SWIGLU</code>, <code>_GEGLU</code>, <code>_GEGLU_ERF</code>, <code>_REGLU</code>, <code>_SWIGLU_OAI_MOE</code>, <code>_SITU</code>; <code>enum llm_ffn_gate_type</code>: <code>LLM_FFN_SEQ</code>, <code>LLM_FFN_PAR</code></td>
+          <td><code>src/llama-graph.h:58-76</code>, <code>ggml/include/ggml.h:1138-1188</code></td>
+        </tr>
+        <tr>
+          <td>the router</td>
+          <td>GGUF <code>blk.%d.ffn_gate_inp.weight</code>, <code>layer.ffn_gate_inp</code>, ggml <code>[n_embd, n_expert]</code>. In <code>build_moe_ffn</code>: scores, then <code>ggml_soft_max</code> or <code>ggml_sigmoid</code> giving <code>[n_expert, n_tokens]</code>, <code>ggml_argsort_top_k(…, n_expert_used)</code> giving <code>selected_experts [n_expert_used, n_tokens]</code>, <code>ggml_get_rows(probs, selected_experts)</code> for the weights, then <code>ggml_div</code> by their sum or <code>ggml_scale</code></td>
+          <td><code>src/llama-arch.cpp:554</code>, <code>src/llama-graph.cpp:2329-2734</code> (softmax <code>:2376</code>, sigmoid <code>:2380</code>, top k <code>:2442</code>, weights <code>:2456</code>, rescale <code>:2484</code>, scale <code>:2490</code>)</td>
+        </tr>
+        <tr>
+          <td>the expert matrices</td>
+          <td>GGUF <code>blk.%d.ffn_gate_exps</code>, <code>ffn_up_exps</code>, <code>ffn_down_exps</code> (and a fused <code>ffn_gate_up_exps</code>): one 3-D tensor per kind, <code>[n_embd, n_ff_exp, n_expert]</code>. Applied with <code>build_lora_mm_id</code>, which calls <code>ggml_mul_mat_id(w, cur, ids)</code>, the "indirect matrix multiplication". Shared experts: <code>ffn_gate_shexp</code>, <code>ffn_up_shexp</code>, <code>ffn_down_shexp</code></td>
+          <td><code>src/llama-arch.cpp:562-565</code>, <code>:592-594</code>, <code>src/llama-graph.cpp:1890-1903</code>, <code>ggml/include/ggml.h:1330-1332</code></td>
+        </tr>
+        <tr>
+          <td>counts and routing choices</td>
+          <td><code>hparams.n_expert</code>, <code>n_expert_used(il)</code>, <code>n_expert_shared</code>, <code>expert_weights_norm</code>, <code>expert_weights_scale</code>, <code>expert_gating_func</code> (<code>LLAMA_EXPERT_GATING_FUNC_TYPE_SOFTMAX</code>, <code>_SIGMOID</code>, <code>_SOFTMAX_WEIGHT</code>, <code>_SQRT_SOFTPLUS</code>), <code>n_expert_groups</code>, <code>n_group_used</code>, <code>n_layer_dense_lead</code>; GGUF keys <code>%s.expert_count</code>, <code>%s.expert_used_count</code>, <code>%s.expert_shared_count</code>, <code>%s.leading_dense_block_count</code>; the per-expert number added before choosing: <code>blk.%d.exp_probs_b</code></td>
+          <td><code>src/llama-hparams.h:16-22</code>, <code>:80</code>, <code>:119-142</code>, <code>src/llama-arch.cpp:230</code>, <code>:243-251</code>, <code>:595</code>, <code>src/llama-graph.cpp:2399</code>, <code>:2416-2436</code></td>
+        </tr>
+        <tr>
+          <td>experts kept in main memory</td>
+          <td><code>--cpu-moe</code> and <code>--n-cpu-moe N</code> keep the expert tensors (of the first N layers) in host memory when the rest of the model is on a GPU; <code>llama_moe_cache</code> then holds the experts a batch selected where the graph can read them</td>
+          <td><code>common/arg.cpp:2735-2748</code>, <code>src/llama-moe-cache.h:35</code>, <code>src/llama-graph.cpp:2514-2516</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="ffn-llamacpp"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5.8. The code is llama.cpp master, abridged: omitted lines are marked with a comment of three dots, cut argument lists likewise, and indentation is reduced. Whatever the lit lines act on is red in the picture beside them. The bar charts of part 2 are Pico's numbers for sat; the router's numbers in part 3 are those of the example table above. Left out here: biases, clamps, the merged gate-and-up path, groups and the learned number added before choosing."
+  />
+
+  <ExplainerVideo
+    slug="moe-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 5.9. A real model with experts, OLMoE-1B-7B, run by llama.cpp on the CPU: 16 blocks, 64 experts in each, 8 used per token. The program is a small probe written for this page; it reads, during one pass over the text, the expert numbers and weights that llama.cpp computes in its first block. In both runs the first word gets the same eight experts, and dog gets the same eight as cat. The weights of a token do not add up to 1: this model leaves them as they are. In later blocks the experts are different ones. The numbers are those of this model and these two texts."
+  />
+
   <p class="note mono">
-    Adapted from the reference page "Token to Logit", levels 0 to 4. Level 4 has its text and
-    figures and all of its clips. Levels 5 to 10 are not on this page yet.
+    Adapted from the reference page "Token to Logit", levels 0 to 5. Level 5 has its text and
+    figures and all of its clips. Levels 6 to 10 are not on this page yet.
   </p>
 </ProseLayout>
 

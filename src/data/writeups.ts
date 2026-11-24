@@ -19,7 +19,7 @@ const PAGES: WriteupEntry[] = [
     href: '/explainer/llms/test/',
     title: 'Token to Logit: a language model, one step at a time',
     description:
-      'How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with 41 animated clips. Parts 0 to 4: tokens, embeddings, the block, attention and the KV cache.',
+      'How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with 50 animated clips. Parts 0 to 5: tokens, embeddings, the block, attention, the KV cache, and the feed-forward part with its experts.',
     pubDate: new Date('2026-11-22'),
     tags: ['llms', 'llama.cpp', 'attention', 'explainer'],
   },
