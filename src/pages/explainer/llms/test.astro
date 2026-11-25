@@ -229,6 +229,48 @@ const ROUTER = [
   { e: 3, logit: -0.444, p: 0.052, w: '' },
 ];
 
+// Level 6: Pico's output head for token 2 ("sat"), as printed by the reference page: the stream
+// after the block (x₂, level 2), its final norm h, the output matrix (one row per token), the ten
+// scores and their probabilities at T = 1.
+const X2 = [0.002, 0.375, 0.648, -0.185, 0.141, 0.395, -0.496, -1.908];
+const H_OUT = [0.002, 0.491, 0.85, -0.242, 0.185, 0.518, -0.651, -2.5];
+const W_OUT = [
+  { tok: '<s>', w: [0.7, -0.5, -0.6, 0.5, 0.2, -0.5, -0.2, -0.3], logit: -0.217, p: 0.038 },
+  { tok: 'the', w: [-0.1, -0.1, -0.2, 0.5, 0.5, 0.1, 0.0, -0.3], logit: 0.554, p: 0.081 },
+  { tok: 'cat', w: [0.4, 0.8, -0.4, 0.3, 0.3, 0.3, -0.8, 0.1], logit: 0.463, p: 0.074 },
+  { tok: 'sat', w: [-0.5, -0.5, 0.1, 0.2, 0.2, 0.4, 0.3, 0.0], logit: -0.161, p: 0.04 },
+  { tok: 'on', w: [-0.7, 0.4, 0.5, 0.5, 0.2, -0.7, -0.5, -0.6], logit: 1.999, p: 0.345 },
+  { tok: 'mat', w: [0.2, 0.1, -0.5, 0.7, 0.8, 0.6, -0.1, -0.3], logit: 0.729, p: 0.097 },
+  { tok: 'dog', w: [-0.5, 0.5, 0.3, -0.4, 0.6, 0.1, -0.1, -0.1], logit: 1.074, p: 0.137 },
+  { tok: 'ran', w: [0.4, -0.1, 0.3, -0.6, 0.3, -0.4, 0.7, -0.5], logit: 0.995, p: 0.126 },
+  { tok: '.', w: [-0.3, 0.1, -0.2, 0.0, 0.7, -0.5, 0.4, 0.3], logit: -1.261, p: 0.013 },
+  { tok: '</s>', w: [0.5, -0.1, -0.1, -0.2, 0.0, -0.4, -0.5, 0.0], logit: 0.034, p: 0.048 },
+];
+const f1 = (x: number) => x.toFixed(1).replace('-', '−');
+// The eight products behind the score of "on" (its row times h), computed here; they add up to the
+// page's 1.999.
+const ON_PRODUCTS = W_OUT[4].w.map((w, i) => w * H_OUT[i]);
+// Temperature: computed here from the ten printed scores. The reference works with unrounded
+// scores, so its last digit can differ by one (it prints 0.658 for "on" at T = 0.5).
+const softmaxT = (T: number) => {
+  const e = W_OUT.map((r) => Math.exp(r.logit / T));
+  const sum = e.reduce((a, b) => a + b, 0);
+  return e.map((v) => v / sum);
+};
+const TEMPS = [0.5, 1, 2].map((T) => ({ T, p: softmaxT(T) }));
+// The distribution at T = 1, most likely first, with the running sum of the printed probabilities.
+const SORTED = [...W_OUT].sort((a, b) => b.p - a.p);
+const CUMUL = SORTED.map((_, i) => SORTED.slice(0, i + 1).reduce((a, r) => a + r.p, 0));
+const TOPK3 = ['0.567', '0.225', '0.208'];
+// Repetition penalty 1.3 on the three tokens already in the text (reference page).
+const REPEAT = [
+  ['the', '0.554', '÷ 1.3', '0.426'],
+  ['cat', '0.463', '÷ 1.3', '0.356'],
+  ['sat', '−0.161', '× 1.3', '−0.210'],
+];
+// The second step of the loop under greedy decoding (reference page): scores at position 3.
+const STEP2 = [-0.584, 0.572, 0.328, 0.088, -0.61, 1.254, 1.293, 1.201, 1.98, -1.008];
+
 const LOOP_CODE = `// tokenize the prompt
 llama_tokenize(vocab, prompt.c_str(), prompt.size(),
                prompt_tokens.data(), prompt_tokens.size(), true, true);
@@ -259,7 +301,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   title="Token to Logit"
   description="How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with animated explainers."
   kicker="// explainer · llms"
-  meta={['levels 0 to 5', '50 clips', 'level 5 complete']}
+  meta={['levels 0 to 6', '59 clips', 'level 6 complete']}
   backHref="/writeups/"
   backLabel="writeups"
   variant="writeup"
@@ -2946,9 +2988,371 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 5.9. A real model with experts, OLMoE-1B-7B, run by llama.cpp on the CPU: 16 blocks, 64 experts in each, 8 used per token. The program is a small probe written for this page; it reads, during one pass over the text, the expert numbers and weights that llama.cpp computes in its first block. In both runs the first word gets the same eight experts, and dog gets the same eight as cat. The weights of a token do not add up to 1: this model leaves them as they are. In later blocks the experts are different ones. The numbers are those of this model and these two texts."
   />
 
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-6">level 6</p>
+  <h2>From the last vector to the next token</h2>
+  <p class="question">
+    How do 8 numbers become a probability for each of 10 tokens, and what do temperature, top-k,
+    top-p and penalties do to those probabilities?
+  </p>
+
+  <p>
+    The last block leaves one vector per token in the stream. The <strong>output head</strong>
+    compares that vector with one learned vector per entry of the vocabulary. Each comparison
+    is a dot product and gives one number, the token's <strong>score</strong> (the usual word
+    is <em>logit</em>). A softmax turns the scores into probabilities. That is everything the
+    model itself says about the next token.
+  </p>
+  <p>
+    What follows is not part of the model. Temperature, cutting the tail, penalties and
+    grammars are <strong>sampling</strong>: rules chosen by whoever runs the model, which
+    reshape the probabilities to trade variety against reliability, and then draw one token.
+  </p>
+
+  <h3 id="head">The output head</h3>
+  <p>
+    Pico's block left <code>x₂</code> at <code>sat</code>'s place (level 5). Two steps remain.
+  </p>
+  <ol>
+    <li>
+      <strong>A last norm.</strong> The same RMS norm as inside the block (level 2), applied
+      once to the stream: the mean of the squares of <code>x₂</code> is 0.582, so every number
+      is multiplied by <code>1 / √0.582 = 1.311</code>. The result is <code>h</code>.
+    </li>
+    <li>
+      <strong>One dot product per token.</strong> The output matrix <code>W_out</code> has one
+      row of <code>n_embd</code> numbers per token of the vocabulary: <code>[10 × 8]</code>
+      for Pico. A token's score is its row times <code>h</code>.
+    </li>
+  </ol>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Pico · the token sat · the last norm · mean of squares 0.582 · factor 1.311</caption>
+      <thead><tr><th></th>{X2.map((_, i) => <th>d{i}</th>)}</tr></thead>
+      <tbody>
+        <tr><th>x₂</th>{X2.map((v) => <td>{f3(v)}</td>)}</tr>
+        <tr><th>h</th>{H_OUT.map((v) => <td>{f3(v)}</td>)}</tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>W_out · one row per token · score = row · h · probability = softmax of the ten scores</caption>
+      <thead><tr><th>token</th>{X2.map((_, i) => <th>d{i}</th>)}<th>score</th><th>p</th></tr></thead>
+      <tbody>
+        {W_OUT.map((r) => (
+          <tr>
+            <th class:list={{ follow: r.tok === 'on' }}>{r.tok}</th>{r.w.map((v) => <td class:list={{ follow: r.tok === 'on' }}>{f1(v)}</td>)}<td class:list={{ follow: r.tok === 'on' }}>{f3(r.logit)}</td><td class:list={{ follow: r.tok === 'on' }}>{f3(r.p)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p class="check mono">
+    check · score(on) = {ON_PRODUCTS.map((v) => f3(v)).join(' + ').replaceAll('+ −', '− ')} = 1.999
+    ; p(on) = e^1.999 / Σ e^score = 7.38 / 21.4 = 0.345
+  </p>
+
+  <ExplainerVideo
+    slug="head-scores"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6.1. The opening diagram is a map of the whole way of a prompt: the vectors before the block are drawn without values, and only sat's 8 circles after the block carry Pico's numbers. In the norm, a number's square is drawn as a real square with the bar as its side; the factor 1.311 is what makes the mean of the eight squares the unit square. The products behind the scores of on and of the full stop are computed here from the tables above and add up to the printed scores. The ten scores add up to 4.209."
+  />
+
+  <p>
+    The softmax is the one of level 3: <code>e</code> to the power of each score, then each
+    divided by the sum of all ten. A score says nothing on its own; only its distance to the
+    other scores counts. <code>on</code> is 0.925 above the next one (<code>dog</code>) and
+    ends with 0.345 of the total, two and a half times <code>dog</code>'s share.
+  </p>
+  <p>
+    Three facts about the head that Pico is too small to show:
+  </p>
+  <ul>
+    <li>
+      <strong>Only the rows that are asked for are computed.</strong> While a prompt is read,
+      only its last token needs scores, so the head runs on one row and not on all of them.
+    </li>
+    <li>
+      <strong>Tied embeddings.</strong> In many models <code>W_out</code> is the embedding
+      table of level 1, used a second time. A token's score is then the similarity between
+      the final vector and that token's own input vector.
+    </li>
+    <li>
+      <strong>It is the largest single product per token.</strong> Llama-3's head is
+      <code>128 256 × 4 096</code>: 525 million numbers, read once for every token produced.
+      Gemma-2 also caps its scores, with a tanh, at ±30.
+    </li>
+  </ul>
+
+  <ExplainerVideo
+    slug="head-softmax"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6.2. The values after the curve are computed here from the printed scores (e to each score) and add up to 21.39; each divided by 21.39 gives the printed probability. The row of ten segments is drawn to scale, so on's segment is 0.345 of its length. The case where every score is 1 lower is a what-if, computed. In the two grids, the six grey rows of the level 1 table are rows the reference does not print. Llama-3's W_out is drawn to its own proportions, 128 256 by 4 096."
+  />
+
+  <h3 id="temperature">Temperature</h3>
+  <p>
+    The first thing sampling can do is divide every score by one number, the
+    <strong>temperature</strong> <code>T</code>, before the softmax:
+    <code>p_i = e^(z_i / T) / Σ e^(z_j / T)</code>. Below 1 the distances between the scores
+    grow and the largest probability grows with them; above 1 they shrink and the
+    distribution flattens.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Pico's ten probabilities at three temperatures · computed here from the printed scores; the reference keeps more digits and gives 0.658 for on at T = 0.5</caption>
+      <thead><tr><th>T</th>{W_OUT.map((r) => <th>{r.tok}</th>)}</tr></thead>
+      <tbody>
+        {TEMPS.map((t) => (
+          <tr><th>{t.T}</th>{t.p.map((v, i) => <td class:list={{ follow: i === 4 }}>{f3(v)}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Temperature changes the contrast, never the order: dividing by a positive number keeps
+    the largest score the largest. As <code>T</code> goes to 0 all of the probability goes to
+    <code>on</code>, which is <strong>greedy</strong> decoding; as it grows, every token tends
+    to <code>1 / n_vocab</code>, here 0.1.
+  </p>
+
+  <ExplainerVideo
+    slug="temperature"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6.3. The thermometer's scale is logarithmic and every tick carries its value. The thin outlines keep the shape both charts have at T = 1. The scores divided by T, the factors between on and dog (2.5, 6.4, 1.6) and everything at T = 0.1 and T = 10 are computed here from the printed scores. At T = 0.1 most score bars are longer than the chart: they are cut and marked with a small triangle. In llama.cpp a temperature of 0 or less keeps only the most likely token, and the default of its tools is 0.8."
+  />
+
+  <h3 id="truncation">Cutting the tail</h3>
+  <p>
+    The second thing is to remove unlikely tokens altogether before drawing, so that a long
+    tail of small probabilities cannot add up to a bad choice. Three rules are common. Each
+    keeps a part of the sorted list and rescales what is left to sum to 1.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Pico's distribution at T = 1, most likely first · running sum of the printed probabilities</caption>
+      <thead><tr><th></th>{SORTED.map((r) => <th>{r.tok}</th>)}</tr></thead>
+      <tbody>
+        <tr><th>p</th>{SORTED.map((r) => <td>{f3(r.p)}</td>)}</tr>
+        <tr><th>running sum</th>{CUMUL.map((v) => <td>{f3(v)}</td>)}</tr>
+        <tr><th>top-k, k = 3</th>{SORTED.map((_, i) => <td>{i < 3 ? TOPK3[i] : ''}</td>)}</tr>
+        <tr><th>top-p, p = 0.9</th>{SORTED.map((_, i) => <td>{i < 7 ? 'kept' : ''}</td>)}</tr>
+        <tr><th>min-p, p = 0.1</th>{SORTED.map((r) => <td>{r.p >= 0.0345 ? 'kept' : ''}</td>)}</tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li>
+      <strong>Top-k</strong> keeps the <code>k</code> most likely tokens. With
+      <code>k = 3</code>: <code>on</code>, <code>dog</code>, <code>ran</code>, whose 0.608
+      becomes 1.
+    </li>
+    <li>
+      <strong>Top-p</strong> keeps the shortest start of the list whose probabilities add up
+      to at least <code>p</code>. With <code>p = 0.9</code> that takes seven tokens (0.908);
+      the last three are dropped. How many it keeps depends on the distribution: a model that
+      is sure keeps one or two, a model that is not keeps many.
+    </li>
+    <li>
+      <strong>Min-p</strong> keeps every token that has at least <code>p</code> times the
+      probability of the most likely one. With <code>p = 0.1</code> the bar is at 0.0345 and
+      only <code>.</code> (0.013) falls under it.
+    </li>
+  </ul>
+  <p>
+    Other rules of the same kind exist: <em>typical</em> keeps tokens by how close their
+    surprise is to the average surprise, <em>top-n-sigma</em> by distance from the largest
+    score in standard deviations, and <em>XTC</em> sometimes removes the most likely tokens
+    instead of the least likely.
+  </p>
+
+  <ExplainerVideo
+    slug="tail-cut"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6.4. The ten probabilities are drawn twice: as bars, and as one length of 1 000 pixels with a ruler from 0 to 1 (the printed ten add up to 0.999). The top-p values after rescaling, and everything on the sharper and the flatter list (the same scores at T = 0.5 and T = 2), are computed here. llama.cpp's cutting samplers only shorten the list of candidates; the probabilities are made to add up to 1 again by the sampler that draws, and the clip shows both together as rescaling. In llama.cpp's default order the three rules come before the temperature."
+  />
+
+  <h3 id="penalties">Changing the scores first</h3>
+  <p>
+    A third family acts on the scores before any cut, and unlike the rules above it can
+    change the order.
+  </p>
+  <ul>
+    <li>
+      <strong>Repetition penalty.</strong> The scores of tokens that were produced recently are
+      pushed down: a positive score is divided by the penalty, a negative one multiplied by it.
+      With 1.3 on Pico's three prompt tokens:
+      {REPEAT.map((r, i) => <><code>{r[0]}</code> {r[1]} → {r[3]}{i < 2 ? ', ' : ''}</>)}.
+      Nothing was taken from <code>on</code>, and after the softmax it has 0.352 instead of
+      0.345.
+    </li>
+    <li>
+      <strong>Frequency and presence penalties</strong> do the same by subtraction: a fixed
+      amount for a token that has appeared at all, plus an amount for every time it appeared.
+    </li>
+    <li>
+      <strong>Logit bias</strong> adds a fixed number to the score of chosen tokens. Adding
+      −∞ bans a token: its probability becomes exactly 0.
+    </li>
+    <li>
+      <strong>A grammar</strong> is a ban that changes at every step. A parser follows the text
+      produced so far, and every token that cannot continue a valid text gets −∞. This is how a
+      model is made to produce valid JSON: it is never allowed to pick a token that would
+      break it.
+    </li>
+  </ul>
+
+  <ExplainerVideo
+    slug="score-edits"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6.5. The repetition penalty's numbers are the reference's; every other probability after a change is computed here from the printed scores. Made up for the clip, and labelled so in it: the settings of the two subtracting penalties (presence 0.3, frequency 0.2; both are 0 by default in llama.cpp), the bias of + 1 on mat, and the grammar, which is written in the style of llama.cpp's GBNF with whole tokens as terminals. The scores of the second step are the reference's. By default llama.cpp's tools draw first and check the token against the grammar afterwards, drawing again with the grammar applied if it does not fit; the outcome is the one shown."
+  />
+
+  <h3 id="chain">The chain, the draw, the loop</h3>
+  <p>
+    These rules are applied one after the other to the same list of candidates, and the order
+    is the caller's choice. The last link is the <strong>draw</strong>: a random number
+    between 0 and 1 picks a token, each with a chance equal to its probability. A fixed
+    <strong>seed</strong> makes the random numbers, and so the text, repeatable.
+  </p>
+  <p>
+    Then the loop of level 0 closes. The chosen token is appended, run through the model with
+    the cache of level 4, and scored again. For Pico under greedy decoding:
+    <code>the cat sat</code> gives <code>on</code>; <code>on</code> at position 3 gives the
+    scores below, and <code>.</code> wins with 0.309. The loop stops when the chosen token is
+    the end-of-text token, or when the text ends in a stop string the caller gave.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Pico · the second step · scores for the token after "the cat sat on"</caption>
+      <thead><tr><th></th>{W_OUT.map((r) => <th>{r.tok}</th>)}</tr></thead>
+      <tbody>
+        <tr><th>score</th>{STEP2.map((v, i) => <td class:list={{ follow: i === 8 }}>{f3(v)}</td>)}</tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="chain-draw"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6.6. The eleven links, their order and the settings under them are llama.cpp's defaults; six of them are switched off by default. What the chain does to Pico's ten scores, the variant with the temperature moved in front of top-p, and the second step through the chain are computed here. The random numbers are real: the generator llama.cpp's last link uses, seeded with 7, on this machine; the seed was chosen because its first two numbers give the reference's two tokens, on and then the full stop. The reference itself tells this story with greedy decoding."
+  />
+
+  <h3 id="speculative">More than one token per call</h3>
+  <p>
+    One token per pass through the model is the rule, and the model's weights are read once
+    for each. <strong>Speculative decoding</strong> gets several tokens out of one pass. A
+    small, fast <strong>draft</strong> model proposes the next few tokens. The large model
+    then runs once on all of them as one batch, which gives its own probabilities at every
+    one of those positions. The proposed tokens are accepted from the left for as long as the
+    large model agrees; at the first one it rejects, a corrected token is drawn from the large
+    model's probabilities and the rest is thrown away.
+  </p>
+  <p>
+    The text that comes out has exactly the large model's distribution. The gain is that its
+    weights were read once for several tokens. The draft can also come from a table of word
+    sequences seen earlier in the same text, or from extra prediction heads inside the model.
+  </p>
+
+  <ExplainerVideo
+    slug="speculative"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6.7. The two models, every token after the cat sat, and the lengths of the pieces of time (a draft pass drawn as a tenth of a large pass) are made up for this clip: Pico has no draft model. The rule is llama.cpp's: at each drafted position the large model's own sampler chain draws a token, the guesses are kept until the first one that differs, and if all of them match one more token is drawn at the last position, so n right guesses give n + 1 tokens. llama.cpp drafts at most 3 tokens per round by default. It also has a second rule that accepts a guess with a probability; that one is not shown."
+  />
+
+  <h3 id="llamacpp-6">In llama.cpp</h3>
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>name in the code</th><th>where</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>the last norm and the head</td>
+          <td>GGUF tensors <code>output_norm.weight</code> and <code>output.weight</code>, loaded as <code>model.output_norm</code> and <code>model.output</code>. If the file has no <code>output</code>, the embedding table is used again (tied). In the graph: <code>build_norm(cur, model.output_norm, NULL, LLM_NORM_RMS, -1)</code>, then <code>build_lora_mm(model.output, cur, model.output_s)</code>; the result is <code>res-&gt;t_logits</code></td>
+          <td><code>src/llama-arch.cpp:542</code>, <code>:544</code>, <code>src/llama-model.h:847</code>, <code>:851</code>, <code>src/models/llama.cpp:39-46</code>, <code>:215-227</code></td>
+        </tr>
+        <tr>
+          <td>only the rows asked for</td>
+          <td><code>build_inp_out_ids()</code>, and in the last block <code>ggml_get_rows(ctx0, cur, inp_out_ids)</code>. The caller marks a token with <code>llama_batch_ext_set_output_logits</code></td>
+          <td><code>src/llama-graph.cpp:2955</code>, <code>src/models/llama.cpp:124</code>, <code>:162-164</code>, <code>include/llama.h:1084</code></td>
+        </tr>
+        <tr>
+          <td>the cap on the scores</td>
+          <td><code>hparams.f_final_logit_softcapping</code> (30 by default); in Gemma-2's graph <code>ggml_scale</code>, <code>ggml_tanh</code>, <code>ggml_scale</code></td>
+          <td><code>src/llama-hparams.h:155</code>, <code>src/models/gemma2.cpp:157-160</code></td>
+        </tr>
+        <tr>
+          <td>reading the scores</td>
+          <td><code>llama_get_logits_ith(ctx, i)</code>: <code>n_vocab</code> numbers for output <code>i</code></td>
+          <td><code>include/llama.h:1148</code></td>
+        </tr>
+        <tr>
+          <td>the list of candidates</td>
+          <td><code>llama_token_data</code> (<code>id</code>, <code>logit</code>, <code>p</code>) and <code>llama_token_data_array</code> (<code>data</code>, <code>size</code>, <code>selected</code>, <code>sorted</code>): the list that every sampler changes in place</td>
+          <td><code>include/llama.h:241-254</code></td>
+        </tr>
+        <tr>
+          <td>the chain</td>
+          <td><code>llama_sampler_chain_init</code>, then <code>llama_sampler_chain_add</code> with <code>llama_sampler_init_top_k</code>, <code>_top_p</code>, <code>_min_p</code>, <code>_typical</code>, <code>_temp</code>, <code>_xtc</code>, <code>_top_n_sigma</code>, <code>_mirostat</code>, <code>_penalties</code>, <code>_dry</code>, <code>_logit_bias</code>, <code>_grammar</code>, <code>_dist(seed)</code>, <code>_greedy</code>; then <code>llama_sampler_sample(smpl, ctx, idx)</code></td>
+          <td><code>include/llama.h:1480-1483</code>, <code>:1500-1624</code>, <code>:1666</code></td>
+        </tr>
+        <tr>
+          <td>the rules themselves</td>
+          <td><code>llama_sampler_temp_impl</code>, <code>_softmax_impl</code>, <code>_top_k_impl</code>, <code>_top_p_apply</code>, <code>_min_p_apply</code>, <code>_penalties_apply</code>, <code>_grammar_apply</code>, <code>_logit_bias_apply</code>, <code>_dist_apply</code>, <code>_greedy_apply</code>, <code>llama_sampler_sample</code></td>
+          <td><code>src/llama-sampler.cpp:266</code>, <code>:294</code>, <code>:322</code>, <code>:1556</code>, <code>:1756</code>, <code>:2923</code>, <code>:2687</code>, <code>:3898</code>, <code>:1157</code>, <code>:1054</code>, <code>:896</code></td>
+        </tr>
+        <tr>
+          <td>the default order</td>
+          <td>a bias for banned tokens first; then <code>penalties</code>, <code>dry</code>, <code>top_n_sigma</code>, <code>top_k</code>, <code>typ_p</code>, <code>top_p</code>, <code>min_p</code>, <code>xtc</code>, <code>temperature</code>; then the draw (<code>llama_sampler_init_dist</code>, or <code>_greedy</code>). Set from <code>--temp</code>, <code>--top-k</code>, <code>--top-p</code>, <code>--min-p</code>, <code>--repeat-penalty</code>, <code>--grammar</code>, <code>--samplers</code></td>
+          <td><code>common/common.h:268-278</code>, <code>common/sampling.cpp:348</code>, <code>:352-427</code></td>
+        </tr>
+        <tr>
+          <td>sampling inside the graph</td>
+          <td><code>llama_context_params.samplers</code> (<code>llama_sampler_seq_config</code>): supported samplers run with the model, and only the chosen token comes back</td>
+          <td><code>include/llama.h:370</code>, <code>:432-433</code></td>
+        </tr>
+        <tr>
+          <td>speculation</td>
+          <td><code>common/speculative.cpp</code>; <code>--spec-draft-model</code>, <code>--spec-type</code>; extra prediction heads through <code>LLAMA_CONTEXT_TYPE_MTP</code></td>
+          <td><code>common/arg.cpp:4329</code>, <code>:4337</code>, <code>include/llama.h:227-228</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="head-llamacpp"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6.8. The excerpts are from llama.cpp's upstream master, abridged: omitted lines are marked, long lines are wrapped and the spaces that aligned them are collapsed. In part 3 the chain is the one of the sample usage in llama.h (top-k 50, top-p 0.9, temperature 0.8, dist); its decoding line is left out. In part 4 the three comment lines that name a function are labels added for the clip. What that chain does to Pico's ten scores is computed here; the number 0.227 is the first number of seed 7, from clip 6.6."
+  />
+
+  <ExplainerVideo
+    slug="sample-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 6.9. A real run on this machine: Gemma-3 with 270 million weights, computed by llama.cpp on the CPU. A small program written for this page computes the prompt once, makes the list of candidates from the scores of the last token, and applies the links of llama.cpp's default chain that are switched on, one at a time, with their default settings. The probability printed on each line is the softmax of the scores that are left at that point. Both runs use the same seed, so the same random number: the drawn token changes because the temperature changed the probabilities."
+  />
+
   <p class="note mono">
-    Adapted from the reference page "Token to Logit", levels 0 to 5. Level 5 has its text and
-    figures and all of its clips. Levels 6 to 10 are not on this page yet.
+    Adapted from the reference page "Token to Logit", levels 0 to 6. Level 6 has its text and
+    figures and all of its clips. Levels 7 to 10 are not on this page yet.
   </p>
 </ProseLayout>
 
