@@ -10,6 +10,8 @@
 // llama_decode / llama_encode / llama_batch_get_one.
 import { Code } from 'astro:components';
 import ProseLayout from '../../../layouts/ProseLayout.astro';
+import PassMap from '../../../components/PassMap.astro';
+import pageSource from './test.astro?raw';
 import ExplainerVideo from '../../../components/ExplainerVideo.astro';
 import Callout from '../../../components/Callout.astro';
 import TerminalBlock from '../../../components/TerminalBlock.astro';
@@ -314,6 +316,18 @@ const Q9_BACK = Q9_Q.map((q) => (q - 8) * Q9_D);
 const Q9_ERR = Q9_X.map((x, i) => Math.abs(x - Q9_BACK[i]));
 const f2s = (x: number) => x.toFixed(2).replace('-', '−');
 
+// The clips placed in each level, counted in this file's own source: the map of the page
+// (PassMap) shows them, so it cannot drift from what the page holds.
+const LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const CLIP_COUNTS: Record<number, number> = Object.fromEntries(
+  LEVELS.map((n) => {
+    const from = pageSource.indexOf(`id="level-${n}"`);
+    const to = pageSource.indexOf(`id="level-${n + 1}"`);
+    const part = from < 0 ? '' : pageSource.slice(from, to < 0 ? undefined : to);
+    return [n, (part.match(/<ExplainerVideo\s/g) ?? []).length];
+  }),
+);
+
 const LOOP_CODE = `// tokenize the prompt
 llama_tokenize(vocab, prompt.c_str(), prompt.size(),
                prompt_tokens.data(), prompt_tokens.size(), true, true);
@@ -344,7 +358,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   title="Token to Logit"
   description="How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with animated explainers."
   kicker="// explainer · llms"
-  meta={['levels 0 to 9', '89 clips', 'level 9 complete']}
+  meta={['levels 0 to 10', '100 clips', 'one map']}
   backHref="/writeups/"
   backLabel="writeups"
   variant="writeup"
@@ -356,6 +370,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     same quantities are given for <strong>Llama-3-8B</strong>, so each idea is shown once at a
     size you can see and once at a size you would actually run.
   </p>
+
+  <PassMap
+    counts={CLIP_COUNTS}
+    caption="The map of this page. Each box is a part of the pass and links to the level that explains it. Level 10 puts them back together."
+  />
 
   <nav class="toc mono" aria-label="Contents">
     <a href="#level-0">0 · The whole picture</a>
@@ -4271,9 +4290,276 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 9.12. A real run on Mamba-130M. For each type, a small probe runs 64 new tokens through the file as it is, quantises it with llama_model_quantize, and feeds the quantised file exactly the same tokens. It prints the time per token of both, in how many of the 64 steps the most likely token is the same, and how much of the probability sits on other tokens than before, on average. The times vary from run to run; the other two figures do not: 59 of 64 and 6.0 % at 8 bits, 48 and 26.1 % for Q4_0, 50 and 24.3 % for Q4_K_M. These changes are far larger than what the text above says about large transformers: this is a small state-space model (level 8), and it is much more sensitive. Why was not investigated here. It is the reason the text says that accuracy is measured on each model, not derived."
   />
 
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-10">level 10</p>
+  <h2>The full pass, op by op</h2>
+  <p class="question">
+    Put the parts back together: which operations, in which order, make one pass, and what
+    is the least a program must do to run a model itself?
+  </p>
+
+  <p>
+    Read one at a time, the mechanisms of levels 1 to 9 hide how little holds them together.
+    A block is about twenty operations, most of them a matrix times a matrix or a change of
+    shape. A whole model is that list, repeated once per block, between a lookup at the
+    start and one last matrix at the end. This level is that list, on one map.
+  </p>
+
+  <h3 id="pass-map">The map</h3>
+  <p>
+    The map below is the page itself: one box per part of the pass, in the order the numbers
+    go through them, and around it the levels that change how the pass is run rather than
+    what it computes. Every clip of this level shows the same map in a corner, with the part
+    at work in red.
+  </p>
+
+  <PassMap
+    counts={CLIP_COUNTS}
+    caption="One pass, and what is around it. Each box links to its level; the count is the number of clips that level has on this page."
+  />
+
+  <ExplainerVideo
+    slug="pass-map"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.1. The whole pass on one map, every box with the level that explains it. The strip of eight bars is the vector of sat, with the reference page's numbers at every station: its row of the table, the normed copy, what attention adds (−0.200 + 0.170 = −0.030 for the first number), what the feed-forward part adds (0.956 − 0.581 = 0.375 for the second), then the ten scores (on: 1.999). The probabilities are computed from the scores (on: 34.5 %). The two dashed outlines are the and cat: they go through the same boxes, and their vectors after the lookup are not printed on the reference page."
+  />
+
+  <h3 id="pass-shape">Reading a shape</h3>
+  <p>
+    The code writes a shape with the fastest dimension first. <code>[8, 3]</code> is 8
+    numbers for each of 3 tokens. <code>[128, 8, n_kv]</code> is 128 numbers for each head,
+    8 heads, <code>n_kv</code> positions: the same thing a paper would write the other way
+    round, as positions by heads by numbers.
+  </p>
+  <p>
+    One rule then explains every shape of the list. A multiplication of two tensors,
+    <code>ggml_mul_mat(a, b)</code>, uses up the first dimension of both and keeps the rest.
+    So keys <code>[128, n_kv, 8]</code> times queries <code>[128, T, 32]</code> give scores
+    <code>[n_kv, T, 32]</code>: one score for each cached position, each new token and each
+    head. The keys have 8 heads and the queries 32, so each head of keys serves four heads
+    of queries (level 3).
+  </p>
+
+  <ExplainerVideo
+    slug="pass-shapes"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.2. The 24 numbers of the first grid are the normed vectors of the, cat and sat (level 2). The queries, the keys and the scores are drawn as cells without numbers: the reference page prints them only in part, and this clip is about how they are grouped. The shapes are those of the table below. Before the multiplication the heads are moved to the last place, so the queries [2, 4, 3] are read as [2, 3, 4]."
+  />
+
+  <h3 id="pass-ops">The twenty operations</h3>
+  <p>
+    The list for the plain layout of the LLaMA family, as llama.cpp builds it. The shapes
+    are given twice: for <span class="pico">Pico</span> reading its prompt of three tokens,
+    and for <span class="llama">Llama-3-8B</span> reading <code>T</code> tokens. The middle
+    column names the function that adds the operation to the graph.
+  </p>
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>#</th><th>operation</th><th>added by</th><th>Pico</th><th>Llama-3-8B</th><th>note</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>ggml_get_rows(tok_embd, inp_tokens)</code></td><td><code>build_inp_embd</code></td><td class="pico">[8, 3]</td><td class="llama">[4096, T]</td><td>the table is <code>[n_embd, n_vocab]</code>; the ids are whole numbers, <code>[T]</code></td></tr>
+        <tr><td>2</td><td><code>ggml_rms_norm</code>, then <code>ggml_mul</code> by <code>attn_norm</code></td><td><code>build_norm</code></td><td class="pico">[8, 3]</td><td class="llama">[4096, T]</td><td>for each token, over its own numbers</td></tr>
+        <tr><td>3</td><td><code>ggml_mul_mat(wq, cur)</code>, then <code>ggml_reshape_3d</code></td><td><code>build_qkv</code></td><td class="pico">[8, 3] → [2, 4, 3]</td><td class="llama">[4096, T] → [128, 32, T]</td><td><code>wq</code> is <code>[n_embd, n_head·d]</code></td></tr>
+        <tr><td>4</td><td><code>ggml_mul_mat(wk, cur)</code>, then reshape</td><td><code>build_qkv</code></td><td class="pico">[4, 3] → [2, 2, 3]</td><td class="llama">[1024, T] → [128, 8, T]</td><td><code>wk</code> is <code>[n_embd, n_head_kv·d]</code></td></tr>
+        <tr><td>5</td><td><code>ggml_mul_mat(wv, cur)</code>, then reshape</td><td><code>build_qkv</code></td><td class="pico">[4, 3] → [2, 2, 3]</td><td class="llama">[1024, T] → [128, 8, T]</td><td></td></tr>
+        <tr><td>6</td><td><code>ggml_rope_ext</code> on Q, the same on K</td><td><code>build_rope</code></td><td class="pico">[2, 4, 3], [2, 2, 3]</td><td class="llama">[128, 32, T], [128, 8, T]</td><td>turns pairs of numbers inside each head; the positions are <code>[T]</code></td></tr>
+        <tr><td>7</td><td><code>ggml_set_rows(cache_k, K, k_idxs)</code>, the same for V</td><td><code>cpy_k</code>, <code>cpy_v</code></td><td class="pico">cache [4, 8] ← rows</td><td class="llama">cache [1024, n_ctx] ← rows</td><td>writes the cells of this batch</td></tr>
+        <tr><td>8</td><td><code>ggml_view_4d(cache_k)</code>: K over <code>n_kv</code> cells; the same for V</td><td><code>get_k</code>, <code>get_v</code></td><td class="pico">[2, 2, 3]</td><td class="llama">[128, 8, n_kv]</td><td><code>n_kv</code> is at least the number of cells in use</td></tr>
+        <tr><td>9</td><td><code>ggml_permute(q, 0, 2, 1, 3)</code>, K and V likewise</td><td><code>build_attn_mha</code></td><td class="pico">Q [2, 3, 4] · K [2, 3, 2]</td><td class="llama">Q [128, T, 32] · K [128, n_kv, 8]</td><td>the heads become the outer dimension</td></tr>
+        <tr><td>10a</td><td><code>ggml_mul_mat(k, q)</code></td><td>without flash attention</td><td class="pico">[3, 3, 4]</td><td class="llama">[n_kv, T, 32]</td><td>the scores of each head; each K head serves a group of Q heads</td></tr>
+        <tr><td>10b</td><td><code>ggml_soft_max_ext(kq, kq_mask, 1/√d, …)</code></td><td></td><td class="pico">[3, 3, 4]</td><td class="llama">[n_kv, T, 32]</td><td>the mask is <code>[n_kv, T]</code></td></tr>
+        <tr><td>10c</td><td><code>ggml_mul_mat(v, kq)</code>, permute, <code>ggml_cont_2d</code></td><td></td><td class="pico">[2, 3, 4] → [8, 3]</td><td class="llama">[128, T, 32] → [4096, T]</td><td>V is transposed first on this path</td></tr>
+        <tr><td>10'</td><td><code>ggml_flash_attn_ext(q, k, v, mask, scale, …)</code></td><td>with flash attention</td><td class="pico">[2, 4, 3] → [8, 3]</td><td class="llama">[128, 32, T] → [4096, T]</td><td>replaces 10a to 10c; V is not transposed</td></tr>
+        <tr><td>11</td><td><code>ggml_mul_mat(wo, cur)</code></td><td><code>build_lora_mm</code></td><td class="pico">[8, 3]</td><td class="llama">[4096, T]</td><td>the heads are merged</td></tr>
+        <tr><td>12</td><td><code>ggml_add(cur, inpSA)</code></td><td>the graph itself</td><td class="pico">[8, 3]</td><td class="llama">[4096, T]</td><td>the first add</td></tr>
+        <tr><td>13</td><td><code>ggml_rms_norm</code>, then <code>ggml_mul</code> by <code>ffn_norm</code></td><td><code>build_norm</code></td><td class="pico">[8, 3]</td><td class="llama">[4096, T]</td><td></td></tr>
+        <tr><td>14</td><td><code>ggml_mul_mat(ffn_gate, cur)</code> and <code>ggml_mul_mat(ffn_up, cur)</code></td><td><code>build_ffn</code></td><td class="pico">[12, 3], [12, 3]</td><td class="llama">[14336, T], twice</td><td></td></tr>
+        <tr><td>15</td><td><code>ggml_swiglu_split(gate, up)</code></td><td><code>build_ffn</code></td><td class="pico">[12, 3]</td><td class="llama">[14336, T]</td><td>SiLU of the first, times the second; with experts, 14 to 16 are done per chosen expert</td></tr>
+        <tr><td>16</td><td><code>ggml_mul_mat(ffn_down, cur)</code></td><td><code>build_ffn</code></td><td class="pico">[8, 3]</td><td class="llama">[4096, T]</td><td></td></tr>
+        <tr><td>17</td><td><code>ggml_add(cur, ffn_inp)</code></td><td>the graph itself</td><td class="pico">[8, 3]</td><td class="llama">[4096, T]</td><td>the second add; 2 to 17 are repeated for every block</td></tr>
+        <tr><td>18</td><td><code>ggml_get_rows(cur, inp_out_ids)</code></td><td>last block only</td><td class="pico">[8, 1]</td><td class="llama">[4096, n_outputs]</td><td>keeps the tokens whose scores are wanted</td></tr>
+        <tr><td>19</td><td><code>ggml_rms_norm</code>, then <code>ggml_mul</code> by <code>output_norm</code></td><td><code>build_norm</code></td><td class="pico">[8, 1]</td><td class="llama">[4096, n_outputs]</td><td></td></tr>
+        <tr><td>20</td><td><code>ggml_mul_mat(output, cur)</code></td><td><code>build_lora_mm</code></td><td class="pico">[10, 1]</td><td class="llama">[128256, n_outputs]</td><td>the scores; <code>output</code> can be the embedding table again</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Operations 2 to 17 are one block. Nothing in them depends on which block it is: only
+    the weights differ. Operations 7 and 8 are where a pass meets the cache (level 4), and
+    10 has two forms that give the same numbers (level 3).
+  </p>
+
+  <ExplainerVideo
+    slug="pass-ops-a"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.3. Operations 1 to 12 of the table on Pico's cells. The numbers are the reference page's: the three rows of the table, their normed copies, everything of head 0 (queries, keys, values, turned by the position, the probabilities, what the head gives), and for sat the eight merged numbers, what attention adds and the stream after the add. The nine raw products of head 0 are computed in the clip from the printed vectors; divided by √2 they are the page's scores. Cells without a number are heads 1 to 3, and the and cat after the merge: the reference page does not print them. The values go to a cache of their own in operation 7 and come back in operation 8; only the keys are animated."
+  />
+
+  <ExplainerVideo
+    slug="pass-ops-b"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.4. Operations 13 to 20 of the table on Pico's cells. Every number of sat is the reference page's (levels 2, 5 and 6): the stream after the first add, its normed copy, the two widened vectors of 12 numbers, their product after the curve, what the feed-forward part adds, the stream after the second add (0.956 − 0.581 = 0.375 for the second number), its last norm, the output matrix of ten rows, and the ten scores. One thing is computed in the clip: the first widened vector after the curve, of which the page prints three values. The and cat are cells without numbers: the reference page does not print them."
+  />
+
+  <h3 id="pass-sizes">The same list, at two sizes</h3>
+  <p>
+    Pico runs the list once: it has one block and 664 weights. Llama-3-8B runs operations 2
+    to 17 thirty-two times and has 8.03 billion weights (level 0). The list is the same; a
+    larger model is wider tensors and more turns of the same loop.
+  </p>
+
+  <ExplainerVideo
+    slug="pass-sizes"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.5. One tile is one operation of the table; one cell of Pico's tiles is one weight, and each tile is tied to the operation that reads it (664 cells in all, the reference page's count). For Llama-3-8B a block is drawn as a narrow tile of sixteen stripes, and its weights as areas to scale: a slice of 218 million under each of the 32 blocks, the table and the output matrix of 525 million each (the reference page's figures; the norms are too few to draw). Computed here: 516 operations (1 + 32 × 16 + 3), the ratio of 12 million, and the size Pico would have on that drawing, a tenth of a pixel."
+  />
+
+  <h3 id="pass-second">The second call</h3>
+  <p>
+    Writing a text is the same list again (level 0). After <code>on</code> is chosen, the
+    next call carries one token instead of three: every <code>[…, 3]</code> of the table
+    becomes <code>[…, 1]</code>, operation 7 writes one more cell, and operation 8 hands
+    back four cells instead of three. Pico then gives <code>.</code> 30.9 %.
+  </p>
+
+  <ExplainerVideo
+    slug="pass-second"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.6. The second call, on the map of clip 10.1. Only on goes in; the, cat and sat are not run again, because their keys and values are in the cache since the first call. Attention writes one more cell and reads the four in use. The row of the table for on and the ten scores of this call are the reference page's; the normed copy and the probabilities (the full stop: 30.9 %) are computed from them. The grey bars of the strip are illustrative: the reference page prints this call's scores, not its vectors."
+  />
+
+  <h3 id="pass-checklist">A checklist for writing it yourself</h3>
+  <p>
+    The least a program must do to run a decoder-only model, in the order the numbers flow.
+    Each step names the level that showed it.
+  </p>
+  <ol>
+    <li><strong>Load</strong> the file: the name of the layout, the settings stored under that name, the vocabulary with its merges, and every tensor with its type and shape. Read quantised blocks back, or compute on them (level 9).</li>
+    <li><strong>Tokenise</strong> with the model's own method, add the start token if the model expects one, and apply the chat template if it has one (level 1).</li>
+    <li><strong>Embed</strong>: one row of the table per id; scale it if the layout does (level 1).</li>
+    <li><strong>For each block</strong>: norm; Q, K and V; split into heads; turn Q and K by the position; add K and V to the block's cache; scores with the mask; softmax; weighted sum of V; merge the heads; add. Then norm; feed-forward, or the router and its experts; add (levels 2 to 5).</li>
+    <li><strong>The head</strong>: the last norm, then the output matrix on the last token (level 6).</li>
+    <li><strong>Sample</strong>: penalties, cuts, temperature, a draw; stop on the end token (level 6).</li>
+    <li><strong>Loop</strong>: add the token at the next position and run the blocks on that one token, reading the cache (level 4). For several texts at once, give each token its sequence and build the mask from that (level 7).</li>
+    <li><strong>Check</strong>: the reference page gives Pico's targets. For <code>the cat sat</code> the score of <code>on</code> is 1.999 and its probability 34.5 %; the next call gives <code>.</code> 30.9 %.</li>
+  </ol>
   <p class="note mono">
-    Adapted from the reference page "Token to Logit", levels 0 to 9. Level 9 has its text and
-    figures and all of its clips. Level 10 is not on this page yet.
+    The reference page prints only part of Pico's weights (two of the four heads of the query
+    matrix, one column of the feed-forward matrices), so the whole pass cannot be redone by
+    hand from it. The clips of this level recompute every stage whose inputs are printed and
+    take the others as given, and the check of a from-scratch pass is made on a real model.
+  </p>
+
+  <ExplainerVideo
+    slug="pass-checklist"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.7. The eight steps of the checklist draw the map of clip 10.1. The model file is shown as what it holds: Pico's settings, its ten pieces of vocabulary, and its twelve tensors as the tiles of clip 10.5 (one cell is one weight). When a step draws a box, the tiles that box reads leave the file and settle beside it; the draw gets none. The numbers of step 8 are the reference page's targets for Pico. The clip shows what to compare with; it does not run a program: clip 10.10 does that on a real model."
+  />
+
+  <h3 id="llamacpp-10">In llama.cpp</h3>
+  <p>
+    Names and line numbers are from llama.cpp master at 94f3af3d0 (22 Nov 2026).
+  </p>
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>name in the code</th><th>where</th></tr></thead>
+      <tbody>
+        <tr><td>the list itself</td><td>the graph of the LLaMA layout: the lookup, the loop over <code>n_layer</code> blocks, the last norm and the output matrix</td><td><code>src/models/llama.cpp:108-224</code></td></tr>
+        <tr><td>lookup, positions, which tokens give scores</td><td><code>build_inp_embd</code>, <code>build_inp_pos</code>, <code>build_inp_out_ids</code></td><td><code>src/llama-graph.cpp:2738</code>, <code>:2926</code>, <code>:2955</code></td></tr>
+        <tr><td>the norms</td><td><code>build_norm</code></td><td><code>src/llama-graph.cpp:1943</code></td></tr>
+        <tr><td>Q, K, V and the position</td><td><code>build_qkv</code>, <code>build_rope</code></td><td><code>src/llama-graph.cpp:1979</code>, <code>:1797</code></td></tr>
+        <tr><td>attention with a cache</td><td><code>build_attn</code>, which calls <code>cpy_k</code>, <code>cpy_v</code>, <code>get_k</code>, <code>get_v</code>, then <code>build_attn_mha</code> and the matrix that merges the heads</td><td><code>src/llama-graph.cpp:3407</code>, <code>:3106</code>; <code>src/llama-kv-cache.cpp:1482</code>, <code>:1406</code></td></tr>
+        <tr><td>feed-forward, experts</td><td><code>build_ffn</code>, <code>build_moe_ffn</code></td><td><code>src/llama-graph.cpp:2108</code>, <code>:2287</code></td></tr>
+        <tr><td>a matrix times the stream</td><td><code>build_lora_mm</code></td><td><code>src/llama-graph.cpp:1809</code></td></tr>
+        <tr><td>watching a pass</td><td><code>cb_eval</code> in the context's settings: called for every tensor of the graph as it is computed</td><td><code>include/llama.h</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="pass-llamacpp"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.8. Now llama.cpp. Left: the function that builds the graph of one pass for the LLaMA layout (src/models/llama.cpp from line 108, upstream master), abridged: the callback lines, the asserts, the branch for experts, the branch that normalises queries and keys and the embedding-only variant are left out, and in two calls the middle arguments are replaced by a line // …. Right: the box of the map and the operations of the table that the lit lines add, with Pico's shape. One real detail: the tokens whose scores are not wanted are dropped inside the loop, before the first add of the last block, so the rest of that block runs on fewer columns. The draw and the way back are not in this function: they are the caller's."
+  />
+
+  <ExplainerVideo
+    slug="pass-ops-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.9. A real run. llama.cpp can report every tensor of its graph while a pass runs; a small probe prints each operation with the shape of its result, for the text and then for the one token that follows. The model is stories260K, a model of 292 800 weights with the plain LLaMA layout: 5 blocks, width 64, 8 heads of queries and 4 of keys, a vocabulary of 512. For it, the cat sat is 6 tokens. The list is the table above with real shapes. Three lines after the first GET_ROWS belong to the lookup in today's llama.cpp. The cache is padded to 256 cells, which is why the scores are [256, 6, 8]; the values' cache is printed as one row of 8 192. The two GET_ROWS of the last block are the detail of clip 10.8. Operations that only regroup numbers are counted, not printed, and attention is run as separate operations so that the scores and the softmax show."
+  />
+
+  <ExplainerVideo
+    slug="pass-check"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.10. A real check. scratch.py is 147 lines of Python with numpy and no llama.cpp in it: it reads the model file with its own reader, runs the twenty operations for the token ids it is given, and compares its 512 scores with llama.cpp's. Both give the same best token, on. Against llama.cpp with its defaults the largest difference is 0.005507; against llama.cpp with its cache kept as 32-bit numbers and attention run as separate operations it is 0.000004. Measured while preparing the clip: either of those two defaults alone leaves the 0.005507. The program does steps 1, 3, 4 and 5 of the checklist; the cutting of the text into ids, step 2, is taken from llama.cpp. The low bar before a token is the terminal's rendering of the mark for the start of a word."
+  />
+
+  <h3 id="glossary">Glossary: from the idea to the code</h3>
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>setting</th><th>in the file</th><th>function</th><th>operation</th></tr></thead>
+      <tbody>
+        <tr><td>vocabulary, token ids</td><td><code>n_vocab</code></td><td><code>tokenizer.ggml.tokens</code>, <code>…merges</code>, <code>…model</code></td><td><code>llama_tokenize</code>, <code>llama_token_to_piece</code></td><td>none</td></tr>
+        <tr><td>embedding</td><td><code>n_embd</code></td><td><code>token_embd.weight</code></td><td><code>build_inp_embd</code></td><td><code>ggml_get_rows</code></td></tr>
+        <tr><td>the two norms</td><td><code>f_norm_rms_eps</code>, <code>f_norm_eps</code></td><td><code>blk.N.attn_norm</code>, <code>ffn_norm</code>, <code>output_norm</code></td><td><code>build_norm</code></td><td><code>ggml_rms_norm</code>, <code>ggml_norm</code>, <code>ggml_mul</code></td></tr>
+        <tr><td>the stream and its adds</td><td>none</td><td>none</td><td>the graph itself (<code>inpSA</code>, <code>ffn_inp</code>)</td><td><code>ggml_add</code></td></tr>
+        <tr><td>Q, K, V and the heads</td><td><code>n_head</code>, <code>n_head_kv</code>, <code>n_embd_head_k</code>, <code>n_gqa()</code></td><td><code>blk.N.attn_q</code>, <code>attn_k</code>, <code>attn_v</code></td><td><code>build_qkv</code></td><td><code>ggml_mul_mat</code>, <code>ggml_reshape_3d</code></td></tr>
+        <tr><td>rotary position</td><td><code>rope_type</code>, <code>n_rot</code>, <code>rope_freq_base_train</code></td><td><code>%s.rope.*</code></td><td><code>build_rope</code></td><td><code>ggml_rope_ext</code></td></tr>
+        <tr><td>scores, mask, softmax</td><td><code>f_attention_scale</code>, <code>n_swa</code>, <code>f_max_alibi_bias</code>, <code>f_attn_logit_softcapping</code></td><td>none</td><td><code>build_attn</code>, <code>build_attn_mha</code>, the input <code>kq_mask</code></td><td><code>ggml_mul_mat</code>, <code>ggml_soft_max_ext</code>, <code>ggml_flash_attn_ext</code></td></tr>
+        <tr><td>the cache</td><td><code>n_ctx</code>, <code>type_k</code>, <code>type_v</code> (of the context)</td><td>made when the context is made</td><td><code>llama_kv_cache::cpy_k</code>, <code>get_k</code></td><td><code>ggml_set_rows</code>, <code>ggml_view_4d</code></td></tr>
+        <tr><td>merging the heads</td><td>none</td><td><code>blk.N.attn_output.weight</code></td><td><code>build_lora_mm</code></td><td><code>ggml_mul_mat</code></td></tr>
+        <tr><td>feed-forward</td><td><code>n_ff</code></td><td><code>blk.N.ffn_gate</code>, <code>ffn_up</code>, <code>ffn_down</code></td><td><code>build_ffn</code></td><td><code>ggml_mul_mat</code>, <code>ggml_swiglu_split</code>, <code>ggml_gelu</code></td></tr>
+        <tr><td>experts</td><td><code>n_expert</code>, <code>n_expert_used</code>, <code>n_expert_shared</code></td><td><code>blk.N.ffn_gate_inp</code>, <code>ffn_*_exps</code></td><td><code>build_moe_ffn</code>, <code>build_lora_mm_id</code></td><td><code>ggml_argsort_top_k</code>, <code>ggml_mul_mat_id</code></td></tr>
+        <tr><td>the output, the scores</td><td><code>f_final_logit_softcapping</code></td><td><code>output.weight</code>, or the embedding table again</td><td><code>build_norm</code>, <code>build_lora_mm</code>; <code>llama_get_logits_ith</code></td><td><code>ggml_mul_mat</code></td></tr>
+        <tr><td>sampling</td><td>none</td><td>none</td><td><code>llama_sampler_sample</code></td><td>none</td></tr>
+        <tr><td>batches, sequences</td><td><code>n_batch</code>, <code>n_ubatch</code>, <code>n_seq_max</code> (of the context)</td><td>none</td><td><code>llama_batch_ext</code>, <code>llama_process</code>, <code>llama_batch_allocr</code></td><td>the mask input</td></tr>
+        <tr><td>encoder, cross-attention</td><td><code>n_rel_attn_bkts</code></td><td><code>enc.blk.N.*</code>, <code>dec.blk.N.cross_attn_*</code></td><td><code>llama_process</code> with <code>LLAMA_PROCESS_TYPE_ENCODE</code>; <code>build_attn_inp_cross</code></td><td>the same attention ops</td></tr>
+        <tr><td>one vector per text</td><td><code>pooling_type</code> (of the context)</td><td><code>cls.weight</code></td><td><code>build_pooling</code>, <code>llama_get_embeddings_seq</code></td><td><code>ggml_mul_mat</code></td></tr>
+        <tr><td>a state instead of a cache</td><td><code>ssm_d_conv</code>, <code>ssm_d_inner</code>, <code>ssm_d_state</code></td><td><code>blk.N.ssm_*</code></td><td><code>build_rs</code>, <code>llama_memory_recurrent</code></td><td><code>ggml_ssm_conv</code>, <code>ggml_ssm_scan</code>, <code>ggml_rwkv_wkv7</code></td></tr>
+        <tr><td>quantisation</td><td>none</td><td><code>general.file_type</code>; the type of each tensor</td><td><code>llama_model_quantize</code></td><td><code>ggml_type</code>, <code>ggml_row_size</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 id="pass-atlas">Every clip, on the map</h3>
+  <p>
+    The page ends where this level began, on the map, with every clip of the page at the
+    box it explains.
+  </p>
+
+  <ExplainerVideo
+    slug="pass-atlas"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 10.11. Every clip of this page as a tile beside the part of the map it explains. A tile is the clip's own poster, reduced; the colour of its frame is the tool that made it. The tiles, their levels and their order are read from this page, and the tool from where each clip's source lives: 47 drawn with Manim, 41 with Canvas Commons, 12 recorded from real runs. The last tile, outlined in red, is this clip: the hundredth."
+  />
+
+
+  <p class="note mono">
+    Adapted from the reference page "Token to Logit", levels 0 to 10. Every level has all of
+    its clips: one hundred in all. Level 8 leaves out the names in the code on purpose. The
+    reference page's last part, a study guide, is not on this page.
   </p>
 </ProseLayout>
 

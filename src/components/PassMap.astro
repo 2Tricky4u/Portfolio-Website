@@ -1,0 +1,188 @@
+---
+// The map of the "Token to Logit" page: one station per part of the pass, each linked to the
+// level that explains it, with the number of clips that level has. The counts are handed in
+// by the page, which reads them from its own source, so the map cannot drift from the page.
+interface Props {
+  /** clips placed in each level, by level number */
+  counts: Record<number, number>;
+  /** what the caption under the map says */
+  caption?: string;
+}
+
+const { counts, caption } = Astro.props;
+
+const PASS = [
+  { name: 'text to ids', sub: 'tokens', level: 1, tone: 'blue' },
+  { name: 'ids to vectors', sub: 'the embedding table', level: 1, tone: 'blue' },
+  { name: 'the block', sub: 'norm, read, add, twice', level: 2, tone: 'teal' },
+  { name: 'attention', sub: 'Q, K, V, position, scores', level: 3, tone: 'teal' },
+  { name: 'the cache', sub: 'keys and values, kept', level: 4, tone: 'teal' },
+  { name: 'feed-forward', sub: 'and experts', level: 5, tone: 'teal' },
+  { name: 'scores to a token', sub: 'the output, sampling', level: 6, tone: 'amber' },
+];
+const AROUND = [
+  { name: 'the loop', sub: 'one call per token', level: 0 },
+  { name: 'batches', sub: 'several texts at once', level: 7 },
+  { name: 'other families', sub: 'encoders, state, images', level: 8 },
+  { name: 'quantisation', sub: 'fewer bits per weight', level: 9 },
+  { name: 'the full pass', sub: 'everything, op by op', level: 10 },
+];
+const clips = (level: number) => {
+  const n = counts[level] ?? 0;
+  return n === 1 ? '1 clip' : `${n} clips`;
+};
+---
+
+<figure class="pass-map">
+  <p class="row-name">one pass, from text to the next token</p>
+  <div class="row pass">
+    {
+      PASS.map((s, i) => (
+        <>
+          {i > 0 && <span class="arrow" aria-hidden="true">→</span>}
+          <a class={`station ${s.tone}`} href={`#level-${s.level}`}>
+            <span class="name">{s.name}</span>
+            <span class="sub">{s.sub}</span>
+            <span class="where">level {s.level}<br />{clips(s.level)}</span>
+          </a>
+        </>
+      ))
+    }
+  </div>
+  <p class="row-name">around the pass</p>
+  <div class="row">
+    {
+      AROUND.map((s) => (
+        <a class="station" href={`#level-${s.level}`}>
+          <span class="name">{s.name}</span>
+          <span class="sub">{s.sub}</span>
+          <span class="where">level {s.level}<br />{clips(s.level)}</span>
+        </a>
+      ))
+    }
+  </div>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<style>
+  .pass-map {
+    margin: var(--space-5) 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-0);
+  }
+
+  .row-name {
+    margin: 0 0 var(--space-2) !important;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs) !important;
+    color: var(--text-faint);
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0.35rem;
+  }
+
+  /* the pass is one line: seven boxes and six arrows; it wraps only on a narrow screen */
+  .row.pass {
+    flex-wrap: nowrap;
+    gap: 0.2rem;
+  }
+
+  .row.pass .station {
+    flex: 1 1 0;
+    padding: 0.5rem 0.45rem;
+  }
+
+  @media (max-width: 720px) {
+    .row.pass {
+      flex-wrap: wrap;
+      gap: 0.35rem;
+    }
+
+    .row.pass .station {
+      flex: 1 1 7.2rem;
+    }
+
+    .arrow {
+      display: none;
+    }
+  }
+
+  .row + .row-name {
+    margin-top: var(--space-4) !important;
+  }
+
+  .station {
+    flex: 1 1 7.2rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent, var(--text-faint));
+    border-radius: 8px;
+    background: var(--bg-1);
+    padding: 0.55rem 0.6rem;
+    text-decoration: none;
+  }
+
+  .station:hover,
+  .station:focus-visible {
+    border-color: var(--red);
+  }
+
+  .station.blue {
+    --accent: var(--blue);
+  }
+
+  .station.teal {
+    --accent: var(--teal);
+  }
+
+  .station.amber {
+    --accent: var(--amber);
+  }
+
+  .name {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: 0.78rem;
+    line-height: 1.3;
+    color: var(--text);
+  }
+
+  .sub {
+    font-size: 0.7rem;
+    line-height: 1.4;
+    color: var(--text-faint);
+  }
+
+  .where {
+    margin-top: auto;
+    padding-top: 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    line-height: 1.45;
+    color: var(--red);
+  }
+
+  .arrow {
+    align-self: center;
+    color: var(--red);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+
+  figcaption {
+    margin-top: var(--space-3);
+    color: var(--text-faint);
+    text-align: center;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+</style>
