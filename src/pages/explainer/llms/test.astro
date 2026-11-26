@@ -304,6 +304,16 @@ const MEAN8 = POOL8[0].v.map((_, i) => POOL8.reduce((a, r) => a + r.v[i], 0) / P
 const LEN8 = Math.hypot(...MEAN8);
 const UNIT8 = MEAN8.map((v) => v / LEN8);
 
+// Level 9. One block of 32 weights of Pico's W_gate, as printed by the reference page: it prints
+// the first 16 values, the integers they become and the block's scale, 0.6 / -8 (so one of the
+// 16 values it does not print is 0.6). What is read back and the error are computed here.
+const Q9_X = [0.2, 0.2, -0.1, 0.0, -0.5, 0.0, 0.5, 0.3, -0.5, 0.0, 0.3, -0.3, 0.5, 0.0, 0.2, -0.1];
+const Q9_Q = [5, 5, 9, 8, 15, 8, 1, 4, 15, 8, 4, 12, 1, 8, 5, 9];
+const Q9_D = 0.6 / -8;
+const Q9_BACK = Q9_Q.map((q) => (q - 8) * Q9_D);
+const Q9_ERR = Q9_X.map((x, i) => Math.abs(x - Q9_BACK[i]));
+const f2s = (x: number) => x.toFixed(2).replace('-', '−');
+
 const LOOP_CODE = `// tokenize the prompt
 llama_tokenize(vocab, prompt.c_str(), prompt.size(),
                prompt_tokens.data(), prompt_tokens.size(), true, true);
@@ -334,7 +344,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   title="Token to Logit"
   description="How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with animated explainers."
   kicker="// explainer · llms"
-  meta={['levels 0 to 8', '77 clips', 'level 8 complete']}
+  meta={['levels 0 to 9', '89 clips', 'level 9 complete']}
   backHref="/writeups/"
   backLabel="writeups"
   variant="writeup"
@@ -3953,9 +3963,317 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 8.8. A picture enters the batch as entries that arrive already embedded. The picture is drawn for this clip, 16 by 16 pixels, and cut into 16 patches of 4 by 4; a real patch of 14 by 14 pixels in 3 colours is 588 numbers. Each patch becomes a vector; an image encoder lets every patch read every patch, and a projector gives the vectors the width of a token's vector (8 in Pico). In the batch of clip 7.2 the four tokens are Pico's, with Pico's numbers; a patch has no number, and its position has two parts, a row and a column. Pico takes no image: the vectors are pictograms. The strip at the end is to scale: 4 tokens, then the 256 patches of a picture of 224 by 224 pixels."
   />
 
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-9">level 9</p>
+  <h2>Quantisation</h2>
+  <p class="question">
+    A pass is bound by how many bytes of weights are read per token. How is a weight stored in
+    4.5 bits, and what does that do to the matrices of the earlier levels?
+  </p>
+
+  <p>
+    Every pass reads all of the weights once (level 7). On most machines that reading is what
+    takes the time: the memory cannot deliver the bytes faster. So a model whose weights take
+    half the bytes writes about twice as many tokens per second on the same machine, and it
+    fits in a memory where it did not fit before.
+  </p>
+  <p>
+    <strong>Quantisation</strong> is how the bytes are saved. The weights were trained as
+    numbers of 16 or 32 bits. They are stored again with 8, 5, 4 or even 2 bits each. The
+    model's shapes, its blocks and its arithmetic stay what they were; only the bytes behind
+    each matrix change, and the small routine that reads them.
+  </p>
+
+  <ExplainerVideo
+    slug="quant-why"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.1. The same weights at three sizes, on one clock. The sizes are Llama-3-8B's files from the reference page: 16.1 GB at 16 bits per weight, 8.5 GB at about 8, 4.9 GB at about 5; the stacks are to scale. The road, 500 GB per second, is the example of clip 7.5, not a measurement: with it a pass takes 32, 17 and 10 ms, so 31, 59 and 102 tokens per second. The arithmetic of a pass is left out, as it was small for one token in clip 7.5. The outline at the end is a memory of 8 GB, an example of a machine."
+  />
+
+  <h3 id="q-scale">A scale and a small integer</h3>
+  <p>
+    Four bits can only say sixteen things. So a weight is not stored as itself. The weights
+    are taken in groups, called <strong>blocks</strong>. Each block gets one number of its
+    own, its <strong>scale</strong>, chosen so that sixteen evenly spaced levels cover every
+    weight of the block. A weight is then stored as the number of its nearest level: a small
+    integer. Reading it back gives the level, not the weight; the gap between the two is the
+    error, and it is at most the distance between two levels.
+  </p>
+
+  <ExplainerVideo
+    slug="quant-levels"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.2. Sixteen weights of a block of Pico's gate matrix, as cells and then as dots on a line of values. Four bits make sixteen patterns, so sixteen levels: a weight is stored as the number of its nearest level, and read back as that level. The weights, their numbers and the scale are the reference page's; what is read back and the gaps are computed. The levels are numbered as the 4-bit type of clip 9.3 numbers them, 0 at the largest value. The 16 bits of 0.2 are its real pattern. The second block, with small weights, is made up. With 8 bits the rule gives 255 levels, and the gap for 0.2 goes from 0.025 to 0.0016."
+  />
+
+  <h3 id="q-block">One block, with Pico's numbers</h3>
+  <p>
+    The simplest 4-bit type is called Q4_0. A block is 32 weights. Its scale <code>d</code>
+    is the value of largest size in the block, divided by −8: that value then lands exactly on
+    the level −8, and the levels −8 to 7 cover the block. A weight <code>x</code> becomes
+    the integer <code>q = round(x / d) + 8</code>, kept between 0 and 15. Reading it back
+    gives <code>(q − 8) · d</code>.
+  </p>
+  {[0, 8].map((o) => (
+    <div class="table-wrap">
+      <table class="matrix mono">
+        <caption>{o === 0 ? 'Pico · a block of 32 weights of W_gate · weights 1 to 8 · d = 0.6 / −8 = −0.075' : 'weights 9 to 16 · the last two rows are computed'}</caption>
+        <tbody>
+          <tr><th>x</th>{Q9_X.slice(o, o + 8).map((x) => <td>{fmt(x)}</td>)}</tr>
+          <tr><th>x / d + 8</th>{Q9_X.slice(o, o + 8).map((x) => <td>{f2s(x / Q9_D + 8)}</td>)}</tr>
+          <tr><th>q</th>{Q9_Q.slice(o, o + 8).map((q) => <td class="follow">{q}</td>)}</tr>
+          <tr><th>(q − 8) · d</th>{Q9_BACK.slice(o, o + 8).map((v) => <td>{f3(v)}</td>)}</tr>
+          <tr><th>error</th>{Q9_ERR.slice(o, o + 8).map((e) => <td>{e < 0.0005 ? '0' : f3(e)}</td>)}</tr>
+        </tbody>
+      </table>
+    </div>
+  ))}
+  <p>
+    Take <code>x = 0.2</code>: 0.2 / −0.075 = −2.67, plus 8 is 5.33, which rounds to 5, and
+    (5 − 8) · (−0.075) = 0.225. The weight 0.2 is read back as 0.225. The value 0.6 that set
+    the scale is one of the sixteen weights of the block that the reference page does not
+    print: it becomes the integer 0 and is read back as 0.6 exactly.
+  </p>
+
+  <ExplainerVideo
+    slug="quant-block"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.3. The rule on one block of 32 weights. The largest value, 0.6, sets the scale: 0.6 / −8 = −0.075, so that 0.6 is level 0 and zero is level 8. Each weight is divided by the scale, 8 is added, and the nearest whole number from 0 to 15 is stored. Weights 1 to 16 and their numbers are the reference page's. Weights 17 to 32 are made up for this clip: the reference page does not print them, it only says that the scale comes from a 0.6 and that the block's worst error is 0.075, so one 0.6 and one −0.6 were put in. The −0.6 would need a level 16; it is kept at 15 and read back as −0.525."
+  />
+
+  <h3 id="q-bytes">The bytes of a block</h3>
+  <p>
+    A Q4_0 block is 18 bytes: 2 for the scale, stored as a 16-bit number, and 16 that hold the
+    32 integers, two per byte. That is 144 bits for 32 weights: 4.5 bits per weight.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>32 weights, three ways</caption>
+      <thead><tr><th></th><th>the scale</th><th>the 32 weights</th><th>bytes</th><th>bits per weight</th></tr></thead>
+      <tbody>
+        <tr><th>16-bit numbers</th><td>none</td><td>2 bytes each</td><td>64</td><td>16</td></tr>
+        <tr><th>Q8_0</th><td>2 bytes</td><td>1 byte each</td><td>34</td><td>8.5</td></tr>
+        <tr><th>Q4_0</th><td>2 bytes</td><td>half a byte each</td><td class="follow">18</td><td class="follow">4.5</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    A row of 4 096 weights, the width of Llama-3-8B, is 128 such blocks: 2 304 bytes, against
+    8 192 bytes as 16-bit numbers.
+  </p>
+
+  <ExplainerVideo
+    slug="quant-bytes"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.4. The block of clip 9.3 in memory. A number from 0 to 15 takes half a byte, so two weights share one byte: weight 1 in the low half, weight 17 in the high half, and so on for the sixteen columns. The scale, a 16-bit number, takes two more bytes in front: 18 bytes, 144 bits for 32 weights, 4.5 bits per weight. The small cells under each box are its real bits. In the rows of squares one square is one byte: 64 for the same weights as 16-bit numbers, 34 at 8 bits per weight, 18 at 4. For a row of 4 096 weights, 8 192 and 2 304 bytes are the reference page's figures; 4 352 is computed (128 blocks of 34)."
+  />
+
+  <h3 id="q-k">Finer scales: the K types</h3>
+  <p>
+    One scale for 32 weights is coarse, and levels centred on zero waste room when the weights
+    of a block are not centred on zero. The types whose name ends in K fix both for the same
+    price. They take 256 weights at a time and cut them into 8 groups of 32. Each group has
+    its own small scale and its own offset, 6 bits each. Two 16-bit numbers, shared by the
+    256 weights, say what those small numbers are worth.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>one block of the type Q4_K: 256 weights in 144 bytes</caption>
+      <thead><tr><th>part</th><th>bytes</th><th>what it holds</th></tr></thead>
+      <tbody>
+        <tr><th>two 16-bit numbers</th><td>4</td><td>the worth of the small scales and of the small offsets</td></tr>
+        <tr><th>scales and offsets</th><td>12</td><td>8 scales and 8 offsets, 6 bits each</td></tr>
+        <tr><th>the weights</th><td>128</td><td>256 integers of 4 bits, in 8 groups of 32</td></tr>
+        <tr><th>in all</th><td class="follow">144</td><td class="follow">4.5 bits per weight, as Q4_0</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    A weight of group <code>j</code> is read back as
+    <code>q · (d · scale_j) − (dmin · min_j)</code>. Because a block is 256 weights, a row has
+    to be a multiple of 256 wide for these types; a matrix that is not is stored in another
+    type.
+  </p>
+
+  <ExplainerVideo
+    slug="quant-k"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.5. 256 real weights, stored two ways. They are the first 256 numbers of one token's vector in the embedding table of Mamba-130M. A small program quantises them with llama.cpp's own functions and reads them back; every scale, step, start, level and error in the clip is its output. With one scale per block of 32, the sixteen levels are centred on zero and 14 of the 128 lie beyond the weights. With a step and a start per group, the K type, the levels fit each group. Measured on these weights: an error (root mean square) of 0.0335 against 0.0281, 16 % less, for the same 144 bytes. The error bars are drawn 5 times larger than the chart."
+  />
+
+  <h3 id="q-ladder">The ladder of types</h3>
+  <p>
+    There is a type for most sizes between 16 bits and 2. The figures below are the reference
+    page's, for Llama-3-8B.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Llama-3-8B on disk, by type (the reference page's figures)</caption>
+      <thead><tr><th>type</th><th>bits per weight</th><th>the file</th></tr></thead>
+      <tbody>
+        <tr><th>16-bit numbers</th><td>16</td><td>16.1 GB</td></tr>
+        <tr><th>Q8_0</th><td>8.5</td><td>8.5 GB</td></tr>
+        <tr><th>Q6_K</th><td>6.56</td><td>6.6 GB</td></tr>
+        <tr><th>Q5_K_M</th><td>about 5.5</td><td>5.7 GB</td></tr>
+        <tr><th>Q4_K_M</th><td>about 4.5</td><td class="follow">4.9 GB</td></tr>
+        <tr><th>Q3_K_M</th><td>about 3.4</td><td>4.0 GB</td></tr>
+        <tr><th>IQ2_XXS</th><td>2.06</td><td>2.4 GB</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    A name that ends in _M or _S is a mix: most matrices use the type in the name, and a few
+    that matter more are kept at a higher one. The types that start with IQ replace the evenly
+    spaced levels by a table of patterns; they need statistics gathered on real text to be
+    usable. Two more 4-bit types exist for the processors that can compute on them directly.
+  </p>
+
+  <ExplainerVideo
+    slug="quant-ladder"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.6. Seven types, from 16 bits per weight down to about 2, with the size of Llama-3-8B's file for each as a bar to scale. All figures are the reference page's. For the three mixes (the names that end in _M) the strip shows the bits of the base type; their files are a little larger, because a few matrices are kept at a higher type. The two dashed lines are 8 and 16 GB of memory, as examples of a machine; a model also needs room for its cache. The three notes on accuracy are the reference page's words: it is measured on each model, not derived."
+  />
+
+  <h3 id="q-same">What changes, and what does not</h3>
+  <p>
+    The shapes do not change. A quantised matrix has the same number of rows and of columns as
+    before; only the type of its elements differs, and with it the number of bytes of a row.
+    Not every matrix is treated alike: the tools keep the embedding table, the output matrix,
+    the norms and the small tensors at a higher precision, and choose a type per matrix
+    according to its role. What "higher" means depends on the mix. In Q4_K_M, as llama.cpp
+    applies it, the output matrix gets 6.56 bits per weight; so do attention's V and the last
+    matrix of the feed-forward part in half of the blocks; the embedding table and everything
+    else get about 4.5 bits; the norms are not quantised at all.
+  </p>
+  <p>
+    The cost is accuracy, and it is measured, not derived. In the reference page's words: at
+    8 bits a model cannot be told from the 16-bit one; Q4_K_M costs a few tenths of a percent;
+    below 3 bits the loss shows unless statistics from real text are used to decide which
+    weights deserve more care.
+  </p>
+
+  <ExplainerVideo
+    slug="quant-same"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.7. All the weights of Llama-3-8B as one rectangle, one tile per kind of matrix; area is bytes. Quantised as the mix Q4_K_M, each tile shrinks to its new bytes and the dashed outline keeps the size it had: blue for about 4.5 bits per weight, teal for 6.56. Nothing here is measured: the sizes are computed from the model's shapes and from the rule llama.cpp uses to pick a type per matrix, and they add up to 16.06 and 4.91 GB, the reference page's 16.1 and 4.9. The norms are drawn to scale: about 1 MB, not quantised."
+  />
+
+  <h3 id="q-dot">The same arithmetic</h3>
+  <p>
+    The weights are not turned back into 16-bit numbers before they are used. A matrix times a
+    vector is a dot product per row (level 1), and a row is a line of blocks. Inside a block
+    every weight is an integer times the same scale, so the routine multiplies and adds the
+    integers, and applies the scale once at the end. Faster still, the vector is quantised
+    too, to 8 bits with a scale of its own, on the fly: the sum is then all integers, and the
+    two scales are applied to it at the end.
+  </p>
+
+  <ExplainerVideo
+    slug="quant-dot"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.8. One dot product, three ways. The eight weights and the numbers they are stored as are the first eight of clip 9.3's block; the vector is Pico's normed vector of the, from level 2. Pairing them is for the arithmetic only: it is not a product Pico computes. With the weights as printed the sum is 1.279. With the stored numbers minus 8, the sum is −17.826 and the scale is applied once: 1.337. With the vector as whole numbers of 8 bits too (its scale is 2.097 / 127), the sum is the whole number −1 081, and the two scales give 1.339. All of it is computed in the clip. The last way is what llama.cpp's plain routine for these two types does."
+  />
+
+  <h3 id="llamacpp-9">In llama.cpp</h3>
+  <p>
+    Names and line numbers are from llama.cpp master at 94f3af3d0 (22 Nov 2026). The tools
+    that quantise a model file are not in the copy this page was checked against, so their
+    row gives the function they call.
+  </p>
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>name in the code</th><th>where</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>the types</td>
+          <td><code>enum ggml_type</code>: <code>GGML_TYPE_F32</code>, <code>F16</code>, <code>Q4_0</code>, <code>Q8_0</code>, <code>Q2_K</code> to <code>Q6_K</code>, the <code>IQ</code> types, <code>MXFP4</code>, <code>NVFP4</code>; what a type is made of: <code>struct ggml_type_traits</code> (<code>blck_size</code>, <code>type_size</code>, <code>is_quantized</code>, <code>to_float</code>, <code>from_float_ref</code>)</td>
+          <td><code>ggml/include/ggml.h:218-263</code>, <code>:2783-2791</code></td>
+        </tr>
+        <tr>
+          <td>the layout of a block</td>
+          <td><code>block_q4_0 {'{'}ggml_half d; uint8_t qs[16];{'}'}</code> with <code>QK4_0</code> = 32; <code>block_q8_0</code>; <code>block_q4_K</code> with <code>QK_K</code> = 256 and <code>K_SCALE_SIZE</code> = 12</td>
+          <td><code>ggml/src/ggml-common.h:194-198</code>, <code>:251-255</code>, <code>:327-337</code>, <code>:89-90</code></td>
+        </tr>
+        <tr>
+          <td>quantising, and reading back</td>
+          <td><code>quantize_row_q4_0_ref</code> (the rule of the table above), <code>dequantize_row_q4_0</code>, <code>quantize_row_q4_K_ref</code>; <code>ggml_quantize_chunk</code> for any type, with optional statistics</td>
+          <td><code>ggml/src/ggml-quants.c:110</code>, <code>:462</code>, <code>:1467</code>; <code>ggml/include/ggml.h:2753</code></td>
+        </tr>
+        <tr>
+          <td>the bytes of a row</td>
+          <td><code>ggml_row_size(type, ne)</code> = <code>type_size · ne / blck_size</code></td>
+          <td><code>ggml/src/ggml.c:1360-1365</code></td>
+        </tr>
+        <tr>
+          <td>quantising a model file</td>
+          <td><code>llama_model_quantize</code> with <code>llama_model_quantize_params</code> (<code>ftype</code>, <code>output_tensor_type</code>, <code>token_embedding_type</code>, <code>imatrix</code>, <code>dry_run</code>, …); the mixes are values of <code>enum llama_ftype</code>, such as <code>LLAMA_FTYPE_MOSTLY_Q4_K_M</code>; the file records its type under <code>general.file_type</code></td>
+          <td><code>include/llama.h:682</code>, <code>:453-469</code>, <code>:118-134</code>; <code>src/llama-arch.cpp:198</code></td>
+        </tr>
+        <tr>
+          <td>the routines that read blocks</td>
+          <td>on the processor: <code>ggml_vec_dot_q4_0_q8_0</code> (a Q4_0 row times a vector quantised to 8 bits), and layouts rearranged for speed in <code>repack.cpp</code>; on a graphics card: <code>mmvq.cu</code> (matrix times vector) and <code>mmq.cu</code> (matrix times matrix)</td>
+          <td><code>ggml/src/ggml-cpu/quants.c:230</code>, <code>ggml/src/ggml-cpu/repack.cpp</code>, <code>ggml/src/ggml-cuda/</code></td>
+        </tr>
+        <tr>
+          <td>the cache's types</td>
+          <td><code>llama_context_params.type_k</code>, <code>type_v</code> (marked experimental); on the command line <code>-ctk</code>, <code>-ctv</code>: the rows of level 4's cache can be quantised as well</td>
+          <td><code>include/llama.h:406-407</code>; <code>common/arg.cpp:2421</code>, <code>:2434</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="quant-code"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.9. Now llama.cpp. Left: the layout of a block (ggml-common.h:194), then the function that fills it, quantize_row_q4_0_ref (ggml-quants.c:110), as they are on upstream master; the function's blank lines are removed and its first line is wrapped. Right: clip 9.3's block under the code's own names. Every number is computed in the clip with the same arithmetic as the code, and the first sixteen stored numbers are the reference page's. That multiplying by id is faster than dividing by d is the usual reason for such a line; the code gives no comment."
+  />
+
+  <ExplainerVideo
+    slug="quant-read"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.10. Three pieces of llama.cpp that use the block of clip 9.9, from upstream master: dequantize_row_q4_0 (ggml-quants.c:462), ggml_row_size (ggml.c:1360) and the plain dot product ggml_vec_dot_q4_0_q8_0_generic (ggml-cpu/quants.c:230). Blank lines are removed and first lines wrapped; the third is abridged by five lines that only silence unused arguments. The vector of 32 numbers is four of Pico's vectors of level 2 end to end, paired with this block for the arithmetic only. Everything else is computed in the clip with the code's arithmetic: 891 × −0.075 × 0.01651 = −1.103, against −1.139 with the weights as 16-bit numbers."
+  />
+
+  <ExplainerVideo
+    slug="quant-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.11. A real run. A small probe calls llama.cpp's own llama_model_quantize on Mamba-130M (261.8 MB, its matrices stored as 16-bit numbers) at three types, then counts the tensors of each new file by type. The 145 tensors left at 32 bits are vectors; the one tensor at 6.56 bits, in both 4-bit files, is the embedding table, which this model also uses as its output matrix. Mamba is a state-space model (level 8): it has no attention, so the part of the mix's rule that is about attention does not apply to it. Q4_0 and Q4_K_M give files of the same size, as clip 9.5 said; what differs is the error, measured in the next clip."
+  />
+
+  <ExplainerVideo
+    slug="quant-measure"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 9.12. A real run on Mamba-130M. For each type, a small probe runs 64 new tokens through the file as it is, quantises it with llama_model_quantize, and feeds the quantised file exactly the same tokens. It prints the time per token of both, in how many of the 64 steps the most likely token is the same, and how much of the probability sits on other tokens than before, on average. The times vary from run to run; the other two figures do not: 59 of 64 and 6.0 % at 8 bits, 48 and 26.1 % for Q4_0, 50 and 24.3 % for Q4_K_M. These changes are far larger than what the text above says about large transformers: this is a small state-space model (level 8), and it is much more sensitive. Why was not investigated here. It is the reason the text says that accuracy is measured on each model, not derived."
+  />
+
   <p class="note mono">
-    Adapted from the reference page "Token to Logit", levels 0 to 8. Level 8 has its text and
-    figures and all of its clips. Levels 9 to 10 are not on this page yet.
+    Adapted from the reference page "Token to Logit", levels 0 to 9. Level 9 has its text and
+    figures and all of its clips. Level 10 is not on this page yet.
   </p>
 </ProseLayout>
 
