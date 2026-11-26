@@ -289,6 +289,21 @@ const CELLS7 = [...BATCH7, ...DECODE7];
 // The whole rule of the mask: same sequence, and not later.
 const allowed7 = (q: { pos: number; seq: number }, k: { pos: number; seq: number }) => q.seq === k.seq && k.pos <= q.pos;
 
+// Level 8. Nothing of this level has a worked example on the reference page; these are computed
+// here from Pico's numbers of levels 1 to 3.
+const soft8 = (row: number[]) => {
+  const e = row.map((v) => Math.exp(v));
+  const s = e.reduce((x, y) => x + y, 0);
+  return e.map((v) => v / s);
+};
+// head 0's scores of level 3 with no mask at all: every token reads every token
+const OPEN8 = SCORES.map((row) => soft8(row));
+// three token vectors standing in for an encoder's output: the normed vectors of level 2
+const POOL8 = NORMS.map((n) => ({ piece: n.piece, v: n.v }));
+const MEAN8 = POOL8[0].v.map((_, i) => POOL8.reduce((a, r) => a + r.v[i], 0) / POOL8.length);
+const LEN8 = Math.hypot(...MEAN8);
+const UNIT8 = MEAN8.map((v) => v / LEN8);
+
 const LOOP_CODE = `// tokenize the prompt
 llama_tokenize(vocab, prompt.c_str(), prompt.size(),
                prompt_tokens.data(), prompt_tokens.size(), true, true);
@@ -319,7 +334,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   title="Token to Logit"
   description="How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with animated explainers."
   kicker="// explainer · llms"
-  meta={['levels 0 to 7', '69 clips', 'level 7 complete']}
+  meta={['levels 0 to 8', '77 clips', 'level 8 complete']}
   backHref="/writeups/"
   backLabel="writeups"
   variant="writeup"
@@ -3677,9 +3692,270 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 7.10. A real run on this machine: Gemma-3 with 270 million weights, computed by llama.cpp on the CPU, with the program of clip 7.9. It reads the first 1, 4 or 8 of eight short prompts built into it in one batch, then writes one token per text and per pass, the most likely one, up to 32 each; a text that ends leaves the batch. In this take a decode pass took 12.7 ms with one text, 24.5 ms with four and 41.3 ms with eight: 79, 156 and 178 tokens per second for the whole batch. These are measurements of one run on a laptop, not a benchmark: from four to eight texts the gain is small, because on a model this small the arithmetic becomes the limit."
   />
 
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-8">level 8</p>
+  <h2>The other families</h2>
+  <p class="question">
+    What changes when a model has an encoder, when it only has to turn a text into one vector,
+    when it has no attention at all, or when its input is an image?
+  </p>
+
+  <p>
+    Levels 0 to 7 followed one kind of model: a stack of blocks that reads a text from left to
+    right and writes the next token. The other families are not other machines. They are the
+    same parts, with one of them changed, because they answer another question.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>five families, the question each answers, and the one part it changes</caption>
+      <thead><tr><th>the family</th><th>its question</th><th>the part that changes</th></tr></thead>
+      <tbody>
+        <tr><th>encoders</th><td>describe a whole text</td><td>the mask</td></tr>
+        <tr><th>encoder-decoders</th><td>write a text from another one</td><td>a second stack</td></tr>
+        <tr><th>embedding models</th><td>one vector for a whole text</td><td>the output</td></tr>
+        <tr><th>recurrent models</th><td>a memory that does not grow</td><td>the memory</td></tr>
+        <tr><th>multimodal models</th><td>take an image as input</td><td>the entrance</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    This level stays with the ideas. The names these parts have in llama.cpp are left out
+    here; the reference page lists them.
+  </p>
+
+  <ExplainerVideo
+    slug="family-map"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 8.1. The line is a drawing of levels 0 to 7: the three chips are Pico's prompt and on is the token it gets (level 6); the bars, the vectors, the rows of the cache and the little picture are pictograms, not data. The row of five names at the top right is the map of this level and stays in its clips."
+  />
+
+  <h3 id="encoder">An encoder reads both ways</h3>
+  <p>
+    A model that writes must not read ahead: the token it is about to choose is not there yet,
+    so the mask closes everything later (level 3). An <strong>encoder</strong> does not write.
+    Its whole input is there from the start, and its only job is to describe it well. So the
+    mask is dropped: every token reads every token, the ones after it too.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Pico · head 0 of level 3 · the weights each token gives to the, cat, sat · with the mask, and with none (computed from the same scores)</caption>
+      <thead><tr><th>reads</th><th colspan="3">with the mask (level 3)</th><th colspan="3">with no mask</th></tr></thead>
+      <tbody>
+        {PROMPT.map((row, r) => (
+          <tr>
+            <th>{row.piece}</th>
+            {PROBS[r].map((p, c) => <td class:list={{ masked: c > r }}>{c > r ? '0' : f3(p)}</td>)}
+            {OPEN8[r].map((p, c) => <td class:list={{ follow: c > r }}>{f3(p)}</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The last row does not change: <code>sat</code> already read everything. The first one
+    does: <code>the</code> could only read itself, and now gives a quarter of its attention to
+    <code>sat</code>. What an encoder gains is that the vector of every token is informed by
+    the whole text. What it loses is the loop of level 0: add one token and every vector
+    changes, so there is nothing to keep in a cache and nothing to write token by token.
+  </p>
+
+  <ExplainerVideo
+    slug="encoder-both"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 8.2. The scores and the weights with the mask are head 0's of level 3; the weights with no mask are computed from the same scores, as in the table above. Pico is not an encoder: its scores stand in for those of an encoder's first block, and in later blocks the vectors themselves would differ too. In the last part only open and closed entries are shown for the fourth token, no numbers."
+  />
+
+  <h3 id="enc-dec">Encoder and decoder: two stacks, one bridge</h3>
+  <p>
+    To translate or to summarise, a model has to write one text while looking at another.
+    An <strong>encoder-decoder</strong> gives each text its own stack. The encoder reads the
+    input once, both ways, and its output is kept: one vector per input token. The decoder
+    then writes the answer token by token, with a mask and a cache, exactly as in the earlier
+    levels.
+  </p>
+  <p>
+    The bridge between the two is a second attention in every decoder block, placed after the
+    first. It is called <strong>cross-attention</strong>. Its queries come from the decoder's
+    own tokens. Its keys and its values come from the encoder's output. The arithmetic is that
+    of level 3, unchanged: a query is compared with every key, the scores become weights, the
+    values are mixed with those weights. Only the source of the keys and values is another
+    text.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>the two attentions of a decoder block · cross-attention has one score per input token and answer token</caption>
+      <thead><tr><th></th><th>queries from</th><th>keys and values from</th><th>mask</th></tr></thead>
+      <tbody>
+        <tr><th>self-attention</th><td>the answer so far</td><td>the answer so far</td><td>nothing later</td></tr>
+        <tr><th>cross-attention</th><td>the answer so far</td><td>the encoder's output</td><td>none</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The encoder's output does not change while the answer is written. So the keys and values
+    of the cross-attention are computed once per input and used at every step; only the
+    decoder's own cache grows.
+  </p>
+
+  <ExplainerVideo
+    slug="two-stacks"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 8.3. An encoder-decoder at work, on an example made up with Pico's words: nothing here is computed. The encoder reads the input once and its six vectors are kept. The decoder writes cat, on, mat and a full stop, one token per pass; in each of its blocks the second part reads the same six vectors through the bridge. The timeline under the drawing shows the order of the passes, not measured durations: one pass of the encoder, four of the decoder, eight reads of one output. Two decoder blocks stand for many."
+  />
+
+  <ExplainerVideo
+    slug="borrowed-keys"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 8.4. One read of the bridge, for the token at work, cat, on clip 8.3's example. The keys and the values come from the encoder's output, the other text; only the query comes from cat. The query meets each key, the six scores get no mask, softmax turns them into weights, and the values are mixed with those weights. All scores are made up for this picture; the weights are computed from them. The same weights are then one row of a grid: a rectangle, answer tokens by input tokens, with no closed entry, beside the triangle of the decoder's own attention."
+  />
+
+  <p>
+    One detail differs from the earlier levels. The best-known family of this kind, T5, does
+    not turn its queries and keys by their position. It adds to each score a number that
+    depends on how far apart the two tokens are, learned during training, one per head and
+    per range of distances.
+  </p>
+
+  <h3 id="pooling">One vector per text</h3>
+  <p>
+    Search and comparison need one vector for a whole text, not one per token. An
+    <strong>embedding model</strong> is an encoder that stops before any output head and
+    reduces its token vectors to one. That reduction is called <strong>pooling</strong>.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>three ways to make one vector out of three · the three vectors are Pico's normed vectors of level 2, standing in for an encoder's output · the mean is computed; its length is {f3(LEN8)}</caption>
+      <thead><tr><th></th>{MEAN8.map((_, i) => <th>{i}</th>)}<th>pooling</th></tr></thead>
+      <tbody>
+        {POOL8.map((r, k) => (
+          <tr><th>{r.piece}</th>{r.v.map((v) => <td>{f3(v)}</td>)}<td>{k === 0 ? 'first' : k === 2 ? 'last' : ''}</td></tr>
+        ))}
+        <tr><th>mean</th>{MEAN8.map((v) => <td class="follow">{f3(v)}</td>)}<td>mean</td></tr>
+        <tr><th>at length 1</th>{UNIT8.map((v) => <td class="follow">{f3(v)}</td>)}<td></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The mean is the usual choice for sentence encoders. The first token is used by models
+    trained with a special token placed there for that purpose. The last token is used by
+    embedding models built from a decoder, where only the last token has read the whole text.
+    The result is usually brought to length 1, so that comparing two texts is one dot product
+    (level 1). A <strong>reranker</strong> goes one step further: a small head turns the
+    pooled vector into a single score, how well a text answers a question.
+  </p>
+
+  <ExplainerVideo
+    slug="one-vector"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 8.5. Three token vectors become one vector for the text. The three vectors are Pico's normed vectors of level 2, standing in for an encoder's output. The mean is taken column by column, as bars that level out; the first or the last vector can be kept instead. The result is brought to length 1: its length, 1.877, is the side of the square that holds the eight squared numbers. Two texts are then compared with one dot product: 0.871 with the text &quot;the cat&quot;, 0.665 with &quot;sat&quot;. These numbers are computed here and show the arithmetic only: Pico is not an embedding model. The reranker's score at the end is made up."
+  />
+
+  <h3 id="state">State instead of cache</h3>
+  <p>
+    Attention remembers by keeping everything: one row per token, in every layer (level 4).
+    The memory grows with the text, and so does the work of each new token, which reads all
+    of it. A <strong>recurrent</strong> block remembers in another way. It keeps a
+    <strong>state</strong> of fixed size, and every token rewrites it: a part of the old state
+    fades, a part of the new token goes in.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>what one layer keeps between tokens · the reference page's sizes for Mamba-2.8B (97 280 numbers are about 380 KiB), and level 4's for Llama-3-8B</caption>
+      <thead><tr><th>one layer of</th><th>keeps</th><th>after 100 tokens</th><th>after 8 000 tokens</th></tr></thead>
+      <tbody>
+        <tr><th>Mamba-2.8B, recurrent</th><td>97 280 numbers</td><td>97 280</td><td>97 280</td></tr>
+        <tr><th>Llama-3-8B, attention</th><td>2 048 per token</td><td>204 800</td><td>16 384 000</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The price is exact recall. A row of the cache is the token as it was; a state is a summary
+    in which an old token is whatever is left of it after everything that came since. The
+    reward is that memory and the cost of a token stay the same however long the text is.
+  </p>
+
+  <ExplainerVideo
+    slug="state-cache"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 8.6. One text goes through two kinds of layer at the same time. On the left an attention layer: its cache gains a row per token, and each new token reads all of them. On the right a recurrent layer: its state keeps its size and is rewritten in place. The coloured parts inside the state are a picture of the idea, with made-up shares (each new token takes 0.4). The two bars are to scale, for one layer of two real models, sizes from the reference page: 2 048 numbers per token for Llama-3-8B's cache, 97 280 numbers for Mamba-2.8B's state; they are equal at about 48 tokens, and at 8 000 tokens the cache holds 168 times as many. The end shows why a batch is cut with the same number of tokens from each text."
+  />
+
+  <h3 id="recurrent-block">Inside a recurrent block</h3>
+  <p>
+    The best-known block of this kind is Mamba, a <strong>state-space</strong> block. For
+    each token it does three things. It first mixes the token with the few inputs just before
+    it, through a small window. Then it updates the state: every number of the state is
+    multiplied by a factor between 0 and 1, and a part of the new input is added. Finally the
+    output is read from the state.
+  </p>
+  <p>
+    What makes it more than a fixed filter is that the factors depend on the token itself.
+    A token can say "forget most of what was there" or "keep it and add little of me". This
+    is the word <em>selective</em> in its name: the block decides, token by token, what its
+    fixed-size memory is spent on.
+  </p>
+
+  <ExplainerVideo
+    slug="recurrent-block"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 8.7. One token's step inside a state-space block, for two tokens in a row. A window mixes the token with the three inputs before it. The token then sets, for each number of the state, how much of the old number is kept and how much of the input is taken in; the output is read from the state. The token on keeps little and puts a lot in; the next token, the, keeps nearly everything and adds almost nothing. Every number of the example is made up: one channel is followed and four of its sixteen numbers of state are drawn. The sizes at the end are Mamba-2.8B's, from the reference page: 15 360 numbers for the window and 81 920 for the state, the 97 280 of clip 8.6."
+  />
+
+  <p>
+    Other blocks of this family keep a small matrix per head as their state and update it
+    with one product per token. And <strong>hybrid</strong> models mix the two: some layers
+    are recurrent, some are attention, and the model keeps a state for the first and a cache
+    for the second.
+  </p>
+  <p>
+    A state has one consequence for batches. A recurrent layer has to see the tokens of a text
+    in their order, one after the other. So when a batch is cut into micro-batches, every
+    piece takes the same number of tokens from each text: the second cut of clip 7.6.
+  </p>
+
+  <h3 id="images">Images and other inputs</h3>
+  <p>
+    A language model takes vectors, one per token (level 1). Nothing says those vectors have to
+    come from the embedding table. A <strong>multimodal</strong> model adds a second way in.
+    For an image: it is cut into small square <strong>patches</strong>, 14 or 16 pixels on a
+    side. Each patch becomes a vector. An encoder of the kind described above, reading both
+    ways, lets the patches inform each other. A small <strong>projector</strong> then gives
+    the vectors the width the language model expects.
+  </p>
+  <p>
+    Those vectors enter the batch where the image stands in the text, in place of tokens. They
+    have no token number: they arrive already embedded. Their position can have two parts, a
+    row and a column, because a patch has a place in a picture and not in a line. From there
+    on the language model does nothing new. For it, an image of 224 by 224 pixels cut into
+    patches of 14 is 256 more tokens: attention, the cache and the choice of the next token
+    work as before.
+  </p>
+
+  <ExplainerVideo
+    slug="image-tokens"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 8.8. A picture enters the batch as entries that arrive already embedded. The picture is drawn for this clip, 16 by 16 pixels, and cut into 16 patches of 4 by 4; a real patch of 14 by 14 pixels in 3 colours is 588 numbers. Each patch becomes a vector; an image encoder lets every patch read every patch, and a projector gives the vectors the width of a token's vector (8 in Pico). In the batch of clip 7.2 the four tokens are Pico's, with Pico's numbers; a patch has no number, and its position has two parts, a row and a column. Pico takes no image: the vectors are pictograms. The strip at the end is to scale: 4 tokens, then the 256 patches of a picture of 224 by 224 pixels."
+  />
+
   <p class="note mono">
-    Adapted from the reference page "Token to Logit", levels 0 to 7. Level 7 has its text and
-    figures and all of its clips. Levels 8 to 10 are not on this page yet.
+    Adapted from the reference page "Token to Logit", levels 0 to 8. Level 8 has its text and
+    figures and all of its clips. Levels 9 to 10 are not on this page yet.
   </p>
 </ProseLayout>
 
