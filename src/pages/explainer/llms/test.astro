@@ -271,6 +271,24 @@ const REPEAT = [
 // The second step of the loop under greedy decoding (reference page): scores at position 3.
 const STEP2 = [-0.584, 0.572, 0.328, 0.088, -0.61, 1.254, 1.293, 1.201, 1.98, -1.008];
 
+// Level 7: the reference's batch of two prompts, "the cat sat" (sequence 0) and "dog ran"
+// (sequence 1), and the decode batch that follows it. The second sequence's next token is MADE
+// UP here (a full stop): the reference writes a word that is not in Pico's vocabulary.
+const BATCH7 = [
+  { tok: 'the', pos: 0, seq: 0, out: false },
+  { tok: 'cat', pos: 1, seq: 0, out: false },
+  { tok: 'sat', pos: 2, seq: 0, out: true },
+  { tok: 'dog', pos: 0, seq: 1, out: false },
+  { tok: 'ran', pos: 1, seq: 1, out: true },
+];
+const DECODE7 = [
+  { tok: 'on', pos: 3, seq: 0, out: true },
+  { tok: '.', pos: 2, seq: 1, out: true },
+];
+const CELLS7 = [...BATCH7, ...DECODE7];
+// The whole rule of the mask: same sequence, and not later.
+const allowed7 = (q: { pos: number; seq: number }, k: { pos: number; seq: number }) => q.seq === k.seq && k.pos <= q.pos;
+
 const LOOP_CODE = `// tokenize the prompt
 llama_tokenize(vocab, prompt.c_str(), prompt.size(),
                prompt_tokens.data(), prompt_tokens.size(), true, true);
@@ -301,7 +319,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   title="Token to Logit"
   description="How a language model turns text into the next token, followed through a model small enough to check by hand and through llama.cpp, with animated explainers."
   kicker="// explainer · llms"
-  meta={['levels 0 to 6', '59 clips', 'level 6 complete']}
+  meta={['levels 0 to 7', '69 clips', 'level 7 complete']}
   backHref="/writeups/"
   backLabel="writeups"
   variant="writeup"
@@ -3350,9 +3368,318 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 6.9. A real run on this machine: Gemma-3 with 270 million weights, computed by llama.cpp on the CPU. A small program written for this page computes the prompt once, makes the list of candidates from the scores of the last token, and applies the links of llama.cpp's default chain that are switched on, one at a time, with their default settings. The probability printed on each line is the softmax of the scores that are left at that point. Both runs use the same seed, so the same random number: the drawn token changes because the temperature changed the probabilities."
   />
 
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-7">level 7</p>
+  <h2>Batches and sequences</h2>
+  <p class="question">
+    What does a batch contain, how do several texts share one pass through the model without
+    seeing each other, and why does reading a prompt cost so differently from writing an
+    answer?
+  </p>
+
+  <p>
+    So far one text went through the model, and in the loop one token at a time. Nothing in
+    the model requires that. Every step of a block works on one token's column of numbers
+    alone: the norms, every matrix of the feed-forward part, the output head. The one
+    exception is attention, where a token reads the others (level 3), and there a
+    <strong>mask</strong> already decides who may read whom.
+  </p>
+  <p>
+    So any number of tokens, from any number of texts, can be put side by side and computed
+    together. The stream becomes <code>[n_embd × n_tokens]</code> with one column per token,
+    wherever the token comes from. A <strong>batch</strong> is that list of tokens, each with
+    two labels: its <strong>position</strong> in its own text, and the number of the text it
+    belongs to, its <strong>sequence id</strong>.
+  </p>
+
+  <ExplainerVideo
+    slug="batch-why"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.1. The opening picture is the map of clip 6.1. The vectors of the, cat and sat are the rows of the embedding table printed in level 1; those of dog and ran are not printed there, so their circles are grey rings. The two additions inside the block (level 2) are not drawn. The dashed red arrow from sat to dog stands for every entry the mask closes between the two texts; the mask itself is the subject of clip 7.3."
+  />
+
+  <h3 id="batch">What a batch is</h3>
+  <p>
+    Pico gets two prompts at once: <code>the cat sat</code> and <code>dog ran</code>. The
+    batch has five tokens. Positions start again at 0 for the second text, because a position
+    says where a token is in its own text. A fourth label says whether the token's scores are
+    wanted (level 6): while prompts are read, only the last token of each needs them.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Pico · a batch of two prompts · 5 tokens · one stream of 8 × 5 · scores for 2 of them</caption>
+      <thead><tr><th>index in the batch</th>{BATCH7.map((_, i) => <th>{i}</th>)}</tr></thead>
+      <tbody>
+        <tr><th>token</th>{BATCH7.map((t) => <td>{t.tok}</td>)}</tr>
+        <tr><th>position</th>{BATCH7.map((t) => <td>{t.pos}</td>)}</tr>
+        <tr><th>sequence id</th>{BATCH7.map((t) => <td class:list={{ follow: t.seq === 1 }}>{t.seq}</td>)}</tr>
+        <tr><th>scores wanted</th>{BATCH7.map((t) => <td>{t.out ? 'yes' : 'no'}</td>)}</tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="batch-list"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.2. The five pills at the top right are a map of level 7 made for these clips, not names from the code. A token's number is its place in Pico's vocabulary. The part about the order of the entries is llama.cpp's own check: for each text, the positions in a batch must continue right after those in the cache, be continuous, and not go down in the order of the batch; the tokens of one text need not be next to each other."
+  />
+
+  <h3 id="seq-mask">The mask keeps the texts apart</h3>
+  <p>
+    In attention every token of the batch is a reader, and every row of the cache (level 4) is
+    something that could be read. The mask has one entry for each pair. An entry is open when
+    two things hold: the cache row belongs to the <strong>same sequence</strong> as the
+    reader, and its position is <strong>not later</strong> than the reader's. Every other
+    entry is −∞, which the softmax turns into a weight of exactly 0.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>the mask for the batch above · row: the token that reads · column: the cache row that is read · 0: allowed · −∞: masked</caption>
+      <thead><tr><th></th>{BATCH7.map((k) => <th>{k.tok}</th>)}</tr></thead>
+      <tbody>
+        {BATCH7.map((q) => (
+          <tr><th>{q.tok}</th>{BATCH7.map((k) => <td class:list={{ masked: !allowed7(q, k) }}>{allowed7(q, k) ? '0' : '−∞'}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p class="check mono">
+    check · open entries: {BATCH7.reduce((n, q) => n + BATCH7.filter((k) => allowed7(q, k)).length, 0)} of 25
+    = 6 for "the cat sat" (1 + 2 + 3) + 3 for "dog ran" (1 + 2) ; dog reads only dog
+  </p>
+  <p>
+    The first rule alone gives two square blocks; the second cuts each block to the triangle of
+    level 3. Nothing else separates the two texts. They share the stream, the weights and every
+    multiplication, and <code>dog</code> still never sees <code>the cat sat</code>. Whether
+    the rows of both texts lie in one table or in one table per sequence is the choice of
+    level 4 (a unified cache, or one stream per sequence); the rule is the same.
+  </p>
+
+  <ExplainerVideo
+    slug="seq-mask"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.3. The counts come from the rule: 12 pairs are between the two texts, 4 are in the same text but later, 9 are open. sat's scores with the, cat and sat, and its three weights, are head 0's of level 3. The reference page does not print the rows of dog and ran in the embedding table: those two rows are made up, and every score that uses them (sat's with dog and ran, and the five of dog) is computed from them with Pico's weights of level 3. A score turns grey when the mask closes it: it is not used. The weights are exact whatever the closed scores are. In llama.cpp the columns of the mask are all the cells of the cache; here the cache is empty before the batch."
+  />
+
+  <h3 id="two-phases">Prefill and decode</h3>
+  <p>
+    A batch has one of two shapes. While a prompt is read, the batch holds many tokens of one
+    text: this is <strong>prefill</strong> (level 0). While text is written, every text gets
+    one new token per pass: a <strong>decode</strong> batch holds one token per conversation.
+  </p>
+  <p>
+    After the batch above, <code>on</code> is drawn for the first text (level 6). The next
+    batch has two tokens. By then the cache holds the five rows of the prompts, and each new
+    token also reads the row it writes itself.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>the decode batch · 2 tokens, scores for both · the second text's token is made up here (the reference page does not give Pico's)</caption>
+      <thead><tr><th>reads ↓ · cache row →</th>{CELLS7.map((k) => <th>{k.tok}<br />{`p${k.pos} s${k.seq}`}</th>)}</tr></thead>
+      <tbody>
+        {DECODE7.map((q) => (
+          <tr><th>{q.tok} · position {q.pos} · sequence {q.seq}</th>{CELLS7.map((k) => <td class:list={{ masked: !allowed7(q, k) }}>{allowed7(q, k) ? '0' : '−∞'}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p class="check mono">
+    check · on reads {CELLS7.filter((k) => allowed7(DECODE7[0], k)).length} rows (the, cat, sat, on)
+    ; the second text's token reads {CELLS7.filter((k) => allowed7(DECODE7[1], k)).length} (dog, ran, itself)
+  </p>
+
+  <ExplainerVideo
+    slug="batch-shapes"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.4. The arrows are the open entries of the mask: 9 in the prefill pass (clip 7.3), then 4 and 3, then 5 and 4. Text 0's first chart is the page's probabilities of level 6 (on, 0.345); its second is the softmax of the second-step scores printed there (the full stop, 0.379). The reference prints nothing of Pico for the second text: its two charts and its two new tokens are made up. The four slabs are a pictogram of a stack of blocks (clip 6.7); Pico itself has one block."
+  />
+
+  <h3 id="phase-cost">Why the two cost so differently</h3>
+  <p>
+    One pass has two costs. The arithmetic grows with the number of tokens in the batch: each
+    token is multiplied with every weight once, which is about 2 operations per weight. The
+    other cost does not grow: to do any of it, the weights have to be read from memory, once
+    per pass, however many tokens ride on that pass.
+  </p>
+  <div class="table-wrap">
+    <table class="matrix mono">
+      <caption>Llama-3-8B, 8 billion weights as 16-bit numbers · arithmetic: about 2 operations per weight and per token · the reference page's estimates, not measurements</caption>
+      <thead><tr><th>one pass over</th><th>arithmetic, in operations</th><th>weights read</th><th>the limit</th></tr></thead>
+      <tbody>
+        <tr><th>a prompt of 512 tokens</th><td>8 000 billion</td><td>16 GB, once</td><td>the arithmetic</td></tr>
+        <tr><th>1 new token</th><td>16 billion</td><td>16 GB, once</td><td>the reading</td></tr>
+        <tr><th>8 conversations, 1 token each</th><td>128 billion</td><td>16 GB, once</td><td>still the reading</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    For a single new token the processor waits for memory most of the time. The speed is then
+    about the memory's bandwidth divided by the size of the weights: a graphics card whose
+    memory delivers 500 GB per second gets about 31 passes per second out of 16 GB (an
+    example, not a measurement). Eight conversations in one batch ride on the same read and
+    get close to eight times the tokens per second, until the arithmetic becomes the limit. Smaller weights
+    raise the speed directly, which is what quantisation is for (level 9).
+  </p>
+
+  <ExplainerVideo
+    slug="pass-cost"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.5. The 16 GB, the 16 billion operations per token and the 8 000 billion for 512 tokens are the reference page's estimates for Llama-3-8B. The two speeds are examples chosen for a graphics card, not measurements: its memory delivers 500 GB per second and its processor does 10 000 billion operations per second; the reference gives no speed. Every time and every figure in tokens per second is computed from them. The bars share one axis of time, which is why the arithmetic of the 512 tokens leaves the frame; that pass is animated to scale until the reading ends, then speeded up. The four slabs are a pictogram: Llama-3-8B has 32 blocks."
+  />
+
+  <h3 id="ubatch">Micro-batches</h3>
+  <p>
+    Two sizes bound a batch. <code>n_batch</code> is how many tokens one call may be given.
+    <code>n_ubatch</code> is how many one run of the graph processes: it fixes the size of
+    the buffers the arithmetic needs. A batch larger than <code>n_ubatch</code> is cut into
+    <strong>micro-batches</strong> that are run one after the other; the cache carries what
+    the earlier ones computed, so the result is the same. llama.cpp's tools use 2 048 and 512
+    by default.
+  </p>
+  <p>
+    With several sequences in a batch there is more than one way to cut. In order, as the
+    tokens come. Or with the same number of tokens from each sequence in every piece, which
+    models that keep one state per sequence need. Or one sequence at a time.
+  </p>
+
+  <ExplainerVideo
+    slug="micro-batches"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.6. To one scale: one cell is 128 tokens. The 2 048 and the 512 are the defaults of llama.cpp's tools. The prompt of 1 280 tokens and the two texts of 640 and 384 tokens are examples chosen to be whole cells. The three cuts were worked out by hand from llama.cpp's three splitting functions for this batch; they were not run."
+  />
+
+  <h3 id="prefix">Sharing a prefix, and reusing one</h3>
+  <p>
+    A token may carry more than one sequence id. It is computed once and its cache row belongs
+    to all of them: every one of those sequences may read it. This is how a prompt that
+    several continuations have in common is computed once.
+  </p>
+  <p>
+    The same can be done afterwards. Copying a sequence to a new id does not copy rows when
+    both are in the same table: the rows get one more owner. And when a conversation comes
+    back with a text that begins like the one already in the cache, those rows are kept and
+    only the new end is computed. A chat that resends its whole history at every turn pays
+    for the last message only.
+  </p>
+
+  <ExplainerVideo
+    slug="prefix-share"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.7. The words are Pico's vocabulary; which text continues with which token, and the conversation of the second half, are examples. The counts follow from them: 6 tokens instead of 10, then 4 of 11, then 3 of 8. Giving an entry a second text, adding an owner on a copy and removing rows from a position on are functions of llama.cpp. Comparing a returning text with the cache is the application's job: llama.cpp's server does it, and the clip shows the principle without naming its functions."
+  />
+
+  <h3 id="serving">A server's loop</h3>
+  <p>
+    A server keeps a number of <strong>slots</strong>, one conversation in each, and uses the
+    slot's number as the sequence id. At every turn of its loop it builds one batch: one new
+    token for every slot that is writing, and a piece of the prompt for any slot that has just
+    received one. Conversations start and end at any time without the others waiting. This is
+    <strong>continuous batching</strong>, and it is why a server's total speed grows with the
+    number of people using it, up to the point where the arithmetic is the limit.
+  </p>
+
+  <ExplainerVideo
+    slug="server-loop"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.8. An example drawn small: four conversations with prompts of 6, 10, 4 and 5 tokens, three slots, and at most 8 tokens in a batch; the totals under the lanes are computed from it. Inside a turn the new token of every writing slot goes in first, then as much of a waiting prompt as fits; this order was read in the server source of another checkout of llama.cpp, because the copy of master this page was checked against has no server source. The three options are from master."
+  />
+
+  <h3 id="llamacpp-7">In llama.cpp</h3>
+  <p>
+    Names and line numbers are from llama.cpp master at 94f3af3d0 (22 Nov 2026). The source
+    page gives this table for the older <code>llama_batch</code> structure and
+    <code>llama_decode</code>; both are marked as deprecated in master, and the table below
+    uses what replaces them. The server's own source is not in the copy this page was checked
+    against, so its row gives only the options.
+  </p>
+  <div class="table-wrap">
+    <table class="codemap">
+      <thead><tr><th>concept</th><th>name in the code</th><th>where</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>the batch</td>
+          <td><code>llama_batch_ext_init(ctx)</code>; for each token <code>llama_batch_ext_add_token(batch, seq_id, id)</code>, which returns its index, then <code>llama_batch_ext_set_pos</code> and, where scores are wanted, <code>llama_batch_ext_set_output_logits</code>; <code>llama_batch_ext_clear</code>, <code>llama_batch_ext_free</code></td>
+          <td><code>include/llama.h:1022-1038</code>, <code>:1084</code>, <code>:1093</code></td>
+        </tr>
+        <tr>
+          <td>running it</td>
+          <td><code>llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)</code>; with <code>LLAMA_PROCESS_TYPE_ENCODE</code> for the encoder half of an encoder-decoder model (level 8)</td>
+          <td><code>include/llama.h:1101</code>, <code>:309-310</code></td>
+        </tr>
+        <tr>
+          <td>the sizes</td>
+          <td><code>llama_context_params.n_batch</code>, <code>n_ubatch</code>, <code>n_seq_max</code>, <code>n_outputs_max</code>; at most <code>LLAMA_MAX_SEQ</code> = 256 sequences; on the command line <code>-b</code> (2 048 by default), <code>-ub</code> (512), <code>-np</code></td>
+          <td><code>include/llama.h:379-383</code>, <code>src/llama-cparams.h:8</code>, <code>common/arg.cpp:1652</code>, <code>:1659</code>, <code>:2519</code>, <code>common/common.h:479-480</code></td>
+        </tr>
+        <tr>
+          <td>cutting into micro-batches</td>
+          <td><code>llama_batch_allocr</code> with <code>split_simple</code> (in order), <code>split_equal</code> (the same number of tokens per sequence) and <code>split_seq</code> (one sequence at a time); a micro-batch is a <code>llama_ubatch</code>. The memory chooses: the attention cache takes <code>split_simple</code> when it is one table and <code>split_equal</code> when it has one stream per sequence</td>
+          <td><code>src/llama-batch.h:165</code>, <code>:192-201</code>, <code>:17</code>, <code>src/llama-kv-cache.cpp:747</code>, <code>src/llama-memory-recurrent.cpp:448-455</code></td>
+        </tr>
+        <tr>
+          <td>the mask from sequence ids</td>
+          <td><code>set_input_attn_mask_impl</code>: for each token of the micro-batch and each cache cell, masked if the cell is empty, if <code>!cells.seq_has(j, seq_id)</code>, or if its position is later (<code>p0 &gt; p1</code>); then the window rule, if the model has one. Kept entries get 0, the others −∞</td>
+          <td><code>src/llama-kv-cache.cpp:1702</code>, <code>:1718-1719</code>, <code>:1807</code>, <code>:1812</code>, <code>:1829</code>, <code>:1857</code>, <code>:1862</code></td>
+        </tr>
+        <tr>
+          <td>a shared prefix</td>
+          <td><code>llama_batch_ext_add_seq(batch, idx, seq_id)</code> gives a token one more sequence id; <code>llama_memory_seq_cp</code> copies a sequence, and when both ids are in the same table it only calls <code>cells.seq_add</code>; <code>llama_memory_seq_rm</code> removes a range of positions, <code>llama_memory_seq_keep</code> all other sequences</td>
+          <td><code>include/llama.h:1043</code>, <code>:782-799</code>, <code>src/llama-kv-cache.cpp:507</code>, <code>:530</code></td>
+        </tr>
+        <tr>
+          <td>one table, or one per sequence</td>
+          <td><code>llama_context_params.kv_unified</code>; <code>-kvu</code>, <code>--kv-unified</code> (level 4)</td>
+          <td><code>include/llama.h:426</code>, <code>common/arg.cpp:1708</code></td>
+        </tr>
+        <tr>
+          <td>which rows get scores</td>
+          <td>the flags of the batch become <code>inp_out_ids</code>, and <code>ggml_get_rows</code> keeps those rows in the last block (level 6); <code>llama_get_logits_ith(ctx, i)</code> reads output <code>i</code></td>
+          <td><code>src/llama-graph.cpp:2955</code>, <code>src/models/llama.cpp:162-164</code>, <code>include/llama.h:1148</code></td>
+        </tr>
+        <tr>
+          <td>serving</td>
+          <td><code>llama-server</code>: <code>-np</code>, <code>--parallel</code> (the number of slots), <code>-cb</code>, <code>--cont-batching</code> (on by default), <code>--cache-reuse</code></td>
+          <td><code>common/arg.cpp:2519</code>, <code>:2545</code>, <code>:3631</code>, <code>common/common.h:596</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ExplainerVideo
+    slug="batch-llamacpp"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.9. The code is the part of a small program written for this page that builds and runs the two batches, abridged: its error checks, its timing and the handling of a text that ends are left out. It is built against llama.cpp master and runs; the next clip records it. The picture uses the level's two batches and Pico's token numbers; the full stop is made up, as in the text above."
+  />
+
+  <ExplainerVideo
+    slug="batch-run"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.10. A real run on this machine: Gemma-3 with 270 million weights, computed by llama.cpp on the CPU, with the program of clip 7.9. It reads the first 1, 4 or 8 of eight short prompts built into it in one batch, then writes one token per text and per pass, the most likely one, up to 32 each; a text that ends leaves the batch. In this take a decode pass took 12.7 ms with one text, 24.5 ms with four and 41.3 ms with eight: 79, 156 and 178 tokens per second for the whole batch. These are measurements of one run on a laptop, not a benchmark: from four to eight texts the gain is small, because on a model this small the arithmetic becomes the limit."
+  />
+
   <p class="note mono">
-    Adapted from the reference page "Token to Logit", levels 0 to 6. Level 6 has its text and
-    figures and all of its clips. Levels 7 to 10 are not on this page yet.
+    Adapted from the reference page "Token to Logit", levels 0 to 7. Level 7 has its text and
+    figures and all of its clips. Levels 8 to 10 are not on this page yet.
   </p>
 </ProseLayout>
 
