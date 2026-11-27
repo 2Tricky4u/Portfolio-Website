@@ -1,0 +1,131 @@
+---
+// The thread of the "Token to Logit" page: at the top of each level, the one path from text to the
+// next token with the part this level opens lit, what comes into that part and what leaves it.
+// `at` names the lit parts; a level that is about the whole path (the loop, batches, quantisation)
+// lights all of it.
+type Part = 'text' | 'ids' | 'vectors' | 'block' | 'attention' | 'cache' | 'ffn' | 'scores' | 'token';
+
+interface Props {
+  at: Part[] | 'all';
+  /** what the lit part receives */
+  from: string;
+  /** what it hands on */
+  to: string;
+}
+
+const { at, from, to } = Astro.props;
+const lit = (p: Part) => at === 'all' || at.includes(p);
+const INSIDE: [Part, string][] = [
+  ['attention', 'attention'],
+  ['cache', 'cache'],
+  ['ffn', 'feed-forward'],
+];
+---
+
+<aside class="thread" aria-label="Where this level is on the path from text to the next token">
+  <div class="path">
+    <span class:list={['p', { on: lit('text') }]}>text</span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', { on: lit('ids') }]}>ids</span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', { on: lit('vectors') }]}>vectors</span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', 'box', { on: lit('block') }]}>
+      <span class="box-name">block × n</span>
+      {INSIDE.map(([part, name]) => <span class:list={['p', 'in', { on: lit(part) }]}>{name}</span>)}
+    </span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', { on: lit('scores') }]}>scores</span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', { on: lit('token') }]}>next token</span>
+    <span class="back" aria-hidden="true">↺</span>
+  </div>
+  <dl>
+    <dt>comes in</dt>
+    <dd>{from}</dd>
+    <dt>goes out</dt>
+    <dd>{to}</dd>
+  </dl>
+  <div class="say"><slot /></div>
+</aside>
+
+<style>
+  .thread {
+    margin: var(--space-4) 0 var(--space-5);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-1);
+    font-size: var(--text-sm);
+  }
+
+  .path {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    margin: 0 0 var(--space-3);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    line-height: 1.3;
+  }
+
+  .p {
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-faint);
+    background: var(--bg-0);
+  }
+
+  .p.on {
+    color: var(--text);
+    border-color: var(--red);
+  }
+
+  .box {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.3rem 0.2rem 0.5rem;
+  }
+
+  .in {
+    padding: 0.1rem 0.4rem;
+    background: var(--bg-1);
+  }
+
+  .a,
+  .back {
+    color: var(--text-faint);
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.2rem var(--space-3);
+    margin: 0 0 var(--space-2);
+  }
+
+  dt {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-faint);
+    padding-top: 0.15rem;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text);
+  }
+
+  .say {
+    color: var(--text-muted);
+  }
+
+  .say :global(p) {
+    margin: 0 !important;
+    font-size: var(--text-sm) !important;
+    line-height: 1.6 !important;
+  }
+</style>

@@ -1,0 +1,119 @@
+---
+// A collapsible section of the "Token to Logit" page for what is specific to one implementation,
+// llama.cpp: names of functions and files, line numbers, flags, code walks, recorded runs. The page
+// reads from start to end with every one of these closed; opening one answers "and where is that
+// in the code?". A link to the section's id, or to anything inside it, opens it.
+interface Props {
+  /** what the section holds, as a short phrase: "the loop, in six calls" */
+  title: string;
+  id?: string;
+}
+
+const { title, id } = Astro.props;
+---
+
+<details class="impl" id={id}>
+  <summary>
+    <span class="impl-tag">in llama.cpp</span>
+    <span class="impl-title">{title}</span>
+    <span class="impl-hint" aria-hidden="true"></span>
+  </summary>
+  <div class="impl-body">
+    <slot />
+  </div>
+</details>
+
+<script>
+  // A link that points at a closed section, or at something inside one, opens it first.
+  const openTarget = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const target = id ? document.getElementById(id) : null;
+    const section = target?.closest('details.impl');
+    if (section instanceof HTMLDetailsElement && !section.open) {
+      section.open = true;
+      target?.scrollIntoView();
+    }
+  };
+  window.addEventListener('hashchange', openTarget);
+  openTarget();
+</script>
+
+<style>
+  .impl {
+    margin: var(--space-4) 0;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--amber);
+    border-radius: 0 8px 8px 0;
+    background: var(--bg-0);
+  }
+
+  summary {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    cursor: pointer;
+    list-style: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary:hover .impl-title,
+  summary:focus-visible .impl-title {
+    color: var(--text);
+  }
+
+  .impl-tag {
+    flex: none;
+    color: var(--amber);
+    font-weight: 600;
+  }
+
+  .impl-title {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-muted);
+  }
+
+  .impl-hint {
+    flex: none;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+
+  .impl-hint::after {
+    content: 'optional · open +';
+  }
+
+  .impl[open] .impl-hint::after {
+    content: 'close −';
+  }
+
+  .impl[open] > summary {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .impl-body {
+    padding: var(--space-4) var(--space-4) var(--space-2);
+  }
+
+  @media (max-width: 560px) {
+    summary {
+      flex-wrap: wrap;
+      gap: var(--space-1) var(--space-3);
+    }
+
+    .impl-title {
+      flex-basis: 100%;
+      order: 3;
+    }
+
+    .impl-body {
+      padding: var(--space-3) var(--space-3) var(--space-1);
+    }
+  }
+</style>
