@@ -1,0 +1,500 @@
+---
+// One real model file, byte by byte: the file figure of the "Inside llama.cpp" page.
+// Three bars, each to scale: the whole file, its first bytes enlarged, and the weights tensor by
+// tensor. Pointing at a piece shows what it holds. The numbers are read from the file itself by
+// probes/gguf_layout.py in the explainers repo (src/data/llamacpp/gguf-stories260k.json).
+import layout from '../../data/llamacpp/gguf-stories260k.json';
+
+interface Props {
+  caption?: string;
+}
+const { caption } = Astro.props;
+
+const n = (x: number) => x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const section = (id: string) => layout.sections.find((s) => s.id === id)!;
+const size = (id: string) => section(id).to - section(id).from;
+const head = section('data').from;
+const zoom = Math.round(layout.file_bytes / head);
+
+// What each key is for, in plain words. Keys are the file's own.
+const KEY_SAYS: Record<string, string> = {
+  'tokenizer.ggml.tokens': 'the vocabulary: the text of each of the 512 tokens, in id order',
+  'tokenizer.ggml.scores': 'one score per token, used by this kind of tokeniser to choose between ways of cutting a text',
+  'tokenizer.ggml.token_type': 'one kind per token: normal, unknown, control, a single byte',
+  'tokenizer.ggml.model': 'which tokeniser to build. "llama" selects the SentencePiece-style one',
+  'general.architecture': 'which model code to use. Every later key that starts with this word belongs to it',
+  'general.name': 'a name for people',
+  'tokenizer.ggml.unknown_token_id': 'the id of the token for text that cannot be cut',
+  'tokenizer.ggml.bos_token_id': 'the id of the token that starts a text',
+  'tokenizer.ggml.eos_token_id': 'the id of the token that ends a text',
+  'tokenizer.ggml.seperator_token_id': 'the id of a separator token; 4294967295 means there is none (the spelling is the file format’s)',
+  'tokenizer.ggml.padding_token_id': 'the id of a padding token; 4294967295 means there is none',
+  'llama.context_length': 'how many tokens the model was trained to read at once',
+  'llama.embedding_length': 'the width of the vector carried per token',
+  'llama.feed_forward_length': 'the width inside the feed-forward part',
+  'llama.attention.head_count': 'the number of attention heads that ask',
+  'llama.attention.head_count_kv': 'the number of heads that are asked (keys and values): two askers share each',
+  'llama.block_count': 'the number of blocks',
+  'llama.rope.dimension_count': 'how many numbers of a head are turned to mark the position',
+  'llama.attention.layer_norm_rms_epsilon': 'a tiny number added inside the normalisation so that it never divides by zero',
+};
+
+// What each tensor is, by the end of its name.
+const TENSOR_SAYS: [RegExp, string, string][] = [
+  [/^token_embd\.weight$/, 'emb', 'the embedding table: one vector of 64 numbers per token of the vocabulary'],
+  [/^output_norm\.weight$/, 'norm', 'the gains of the last normalisation, before the output'],
+  [/^output\.weight$/, 'emb', 'the output matrix: turns the last vector into one score per token of the vocabulary'],
+  [/attn_q\.weight$/, 'attn', 'makes the queries of this block'],
+  [/attn_k\.weight$/, 'attn', 'makes the keys of this block'],
+  [/attn_v\.weight$/, 'attn', 'makes the values of this block'],
+  [/attn_output\.weight$/, 'attn', 'mixes what the heads read back into one vector'],
+  [/attn_norm\.weight$/, 'norm', 'the gains of the normalisation before attention'],
+  [/ffn_gate\.weight$/, 'ffn', 'feed-forward: the matrix whose result goes through the gate'],
+  [/ffn_up\.weight$/, 'ffn', 'feed-forward: the matrix that widens the vector'],
+  [/ffn_down\.weight$/, 'ffn', 'feed-forward: the matrix that narrows it again'],
+  [/ffn_norm\.weight$/, 'norm', 'the gains of the normalisation before the feed-forward part'],
+];
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const says = (name: string) => TENSOR_SAYS.find(([re]) => re.test(name)) ?? [null, 'other', ''];
+
+const tensors = [...layout.tensors].sort((a, b) => a.offset - b.offset);
+// groups of the weights bar: the three tensors outside the blocks, then one group per block
+const groups: { name: string; bytes: number }[] = [];
+for (const t of tensors) {
+  const m = /^blk\.(\d+)\./.exec(t.name);
+  const name = m ? `block ${m[1]}` : t.name.replace('.weight', '');
+  const last = groups[groups.length - 1];
+  if (last && last.name === name) last.bytes += t.bytes;
+  else groups.push({ name, bytes: t.bytes });
+}
+const firstInfo = [...layout.tensors].sort((a, b) => a.at - b.at)[0];
+const hex = layout.head_hex.split(' ');
+---
+
+<figure class="gguf" data-picker data-default="header">
+  <p class="row-name">
+    <span class="mono">stories260K.gguf</span>, the whole file to scale: {n(layout.file_bytes)} bytes
+  </p>
+  <div class="bar whole">
+    <span class="seg head" style={`flex: ${head} 0 0`} title={`the first ${n(head)} bytes`}></span>
+    <button type="button" class="seg data" data-pick="data" style={`flex: ${size('data')} 0 0`}>
+      <span class="in">the weights · {n(size('data'))} bytes</span>
+    </button>
+  </div>
+  <div class="wedge" aria-hidden="true" style={`--head: ${((head / layout.file_bytes) * 100).toFixed(3)}%`}></div>
+
+  <p class="row-name">its first {n(head)} bytes, enlarged {zoom} times: what the file says about itself</p>
+  <div class="bar zoomed">
+    <button type="button" class="seg header" data-pick="header" style={`flex: ${size('header')} 0 0`}>
+      <span class="in">header</span>
+    </button>
+    {
+      layout.kv.map((kv, i) => (
+        <button
+          type="button"
+          class="seg kv"
+          data-pick={`kv-${i}`}
+          style={`flex: ${kv.bytes} 0 0`}
+          aria-label={`key ${kv.key}, ${kv.bytes} bytes`}
+        >
+          {kv.bytes > 1500 && <span class="in">{kv.key.split('.').pop()}</span>}
+        </button>
+      ))
+    }
+    <button type="button" class="seg infos" data-pick="infos" style={`flex: ${size('infos')} 0 0`}>
+      <span class="in">{layout.n_tensors} tensor records</span>
+    </button>
+    <button type="button" class="seg pad" data-pick="pad" style={`flex: ${size('pad')} 0 0`} aria-label="padding"></button>
+  </div>
+  <div class="under zoomed-under mono" aria-hidden="true">
+    <span style={`flex: ${size('header')} 0 0`}></span>
+    <span class="brace" style={`flex: ${size('kv')} 0 0`}>{layout.n_kv} key/value pairs · {n(size('kv'))} bytes</span>
+    <span style={`flex: ${size('infos') + size('pad')} 0 0`}></span>
+  </div>
+  <p class="ends mono" aria-hidden="true">
+    <span>↑ the header: {size('header')} bytes, the thin piece at the very left</span>
+    <span>padding: {size('pad')} bytes, at the very right ↑</span>
+  </p>
+
+  <p class="row-name">the weights, to scale: one piece per tensor, in file order</p>
+  <div class="bar tensors">
+    {
+      tensors.map((t, i) => (
+        <button
+          type="button"
+          class={`seg t ${says(t.name)[1]}`}
+          data-pick={`t-${i}`}
+          style={`flex: ${t.bytes} 0 0`}
+          aria-label={`${t.name}, ${n(t.bytes)} bytes`}
+        />
+      ))
+    }
+  </div>
+  <div class="under mono" aria-hidden="true">
+    {groups.map((g) => <span class="brace" style={`flex: ${g.bytes} 0 0`}>{g.bytes > 100000 ? g.name : ''}</span>)}
+  </div>
+  <p class="key mono">
+    <span><i class="k emb"></i>the two tables over the vocabulary</span>
+    <span><i class="k attn"></i>attention</span>
+    <span><i class="k ffn"></i>feed-forward</span>
+    <span><i class="k norm"></i>normalisation gains (64 numbers each: drawn 2 px wide, wider than to scale)</span>
+  </p>
+
+  <div class="panel" aria-live="polite">
+    <div data-detail="header">
+      <p class="what"><strong>The header</strong> · bytes 0 to 23 · four fields</p>
+      <p class="hex mono">
+        <span class="g a">{hex.slice(0, 4).join(' ')}</span>
+        <span class="g b">{hex.slice(4, 8).join(' ')}</span>
+        <span class="g c">{hex.slice(8, 16).join(' ')}</span>
+        <span class="g d">{hex.slice(16, 24).join(' ')}</span>
+      </p>
+      <p class="reads mono">
+        <span class="g a">the letters "{layout.magic}"</span>
+        <span class="g b">version {layout.version}</span>
+        <span class="g c">{layout.n_tensors} tensors</span>
+        <span class="g d">{layout.n_kv} key/value pairs</span>
+      </p>
+      <p>
+        These are the real first 24 bytes of the file. Numbers are stored lowest byte first, so
+        <code>30 00 00 …</code> is hexadecimal 30, which is {layout.n_tensors}. A reader checks the
+        four letters, then knows how many records of each kind follow.
+      </p>
+    </div>
+    {
+      layout.kv.map((kv, i) => (
+        <div data-detail={`kv-${i}`} hidden>
+          <p class="what">
+            <strong>Key {i + 1} of {layout.n_kv}</strong> · bytes {n(kv.at)} to {n(kv.at + kv.bytes - 1)} · {n(kv.bytes)} bytes
+          </p>
+          <p class="kvline mono">
+            <span class="k-key">{kv.key}</span>
+            <span class="k-type">{kv.type}</span>
+            <span class="k-val">
+              {Array.isArray(kv.value) ? `${kv.value.map((v) => JSON.stringify(v)).join(', ')}, …` : JSON.stringify(kv.value)}
+            </span>
+          </p>
+          <p>{cap(KEY_SAYS[kv.key] ?? '')}.</p>
+          <p class="how">
+            Stored as: the length of the name, the name, a number for the type of the value, then the value.
+          </p>
+        </div>
+      ))
+    }
+    <div data-detail="infos" hidden>
+      <p class="what">
+        <strong>The tensor records</strong> · bytes {n(section('infos').from)} to {n(section('infos').to - 1)} · {layout.n_tensors} records, {n(size('infos'))} bytes
+      </p>
+      <p class="kvline mono">
+        <span class="k-key">{firstInfo.name}</span>
+        <span class="k-type">shape [{firstInfo.dims.join(', ')}]</span>
+        <span class="k-type">type {firstInfo.type}</span>
+        <span class="k-val">offset {n(firstInfo.offset)}</span>
+      </p>
+      <p>
+        One record per tensor, and no weight yet: a name, a shape, the type of its numbers, and how far into the
+        weights its bytes start. This is the first of the {layout.n_tensors}; it takes {firstInfo.record} bytes.
+        The records are the table of contents of the weights.
+      </p>
+    </div>
+    <div data-detail="pad" hidden>
+      <p class="what"><strong>Padding</strong> · bytes {n(section('pad').from)} to {n(section('pad').to - 1)} · {size('pad')} bytes of nothing</p>
+      <p>
+        The weights must start at a multiple of {layout.alignment} bytes. The records end at byte {n(section('pad').from)},
+        so {size('pad')} empty bytes bring the start to {n(head)} = {head / layout.alignment} × {layout.alignment}.
+      </p>
+    </div>
+    <div data-detail="data" hidden>
+      <p class="what"><strong>The weights</strong> · bytes {n(head)} to {n(layout.file_bytes - 1)} · {n(size('data'))} bytes</p>
+      <p>
+        {n(layout.n_weights)} numbers of 4 bytes each, tensor after tensor, with nothing between them. That is
+        {((size('data') / layout.file_bytes) * 100).toFixed(1)} % of the file. Point at a piece of the third bar to see one tensor.
+      </p>
+    </div>
+    {
+      tensors.map((t, i) => (
+        <div data-detail={`t-${i}`} hidden>
+          <p class="what">
+            <strong>Tensor {i + 1} of {layout.n_tensors}</strong> · bytes {n(head + t.offset)} to {n(head + t.offset + t.bytes - 1)} of the file
+          </p>
+          <p class="kvline mono">
+            <span class="k-key">{t.name}</span>
+            <span class="k-type">shape [{t.dims.join(', ')}]</span>
+            <span class="k-type">{t.type}</span>
+            <span class="k-val">{n(t.weights)} weights · {n(t.bytes)} bytes</span>
+          </p>
+          <p>{cap(says(t.name)[2] ?? '')}.</p>
+        </div>
+      ))
+    }
+  </div>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<script>
+  import '../../scripts/picker.ts';
+</script>
+
+<style>
+  .gguf {
+    margin: var(--space-5) 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-0);
+  }
+
+  .row-name {
+    margin: 0 0 var(--space-2) !important;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs) !important;
+    line-height: 1.5 !important;
+    color: var(--text-faint);
+  }
+
+  .row-name .mono {
+    color: var(--text);
+  }
+
+  .bar {
+    display: flex;
+    height: 2.4rem;
+    gap: 1px;
+  }
+
+  .seg {
+    min-width: 2px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: var(--bg-2);
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    line-height: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .seg .in {
+    display: block;
+    padding: 0 0.4rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .seg.head {
+    cursor: default;
+    border-color: var(--amber);
+    background: color-mix(in srgb, var(--amber) 30%, var(--bg-1));
+  }
+
+  .seg.data,
+  .seg.t.attn {
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+    border-color: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+    color: var(--bg-0);
+  }
+
+  .seg.t.ffn {
+    background: color-mix(in srgb, var(--blue) 30%, var(--bg-1));
+    border-color: color-mix(in srgb, var(--blue) 30%, var(--bg-1));
+  }
+
+  .seg.t.emb {
+    background: color-mix(in srgb, var(--amber) 45%, var(--bg-1));
+    border-color: color-mix(in srgb, var(--amber) 45%, var(--bg-1));
+  }
+
+  .seg.t.norm {
+    background: var(--text-faint);
+    border-color: var(--text-faint);
+  }
+
+  .seg.header,
+  .seg.infos {
+    color: var(--text);
+  }
+
+  .seg.kv {
+    background: color-mix(in srgb, var(--amber) 14%, var(--bg-1));
+  }
+
+  .seg.pad {
+    border-style: dashed;
+    background: none;
+  }
+
+  .seg:hover,
+  .seg:focus-visible,
+  .seg.on {
+    border-color: var(--red);
+    outline: 1px solid var(--red);
+    position: relative;
+    z-index: 1;
+  }
+
+  /* the first bytes of the file, opened out to the full width of the second bar */
+  .wedge {
+    height: 1.6rem;
+    margin: 1px 0 var(--space-1);
+    background: color-mix(in srgb, var(--amber) 14%, transparent);
+    clip-path: polygon(0 0, var(--head) 0, 100% 100%, 0 100%);
+  }
+
+  .under {
+    display: flex;
+    gap: 1px;
+    margin: 0.2rem 0 var(--space-4);
+    font-size: 0.66rem;
+    line-height: 1.4;
+    color: var(--text-faint);
+  }
+
+  .under span {
+    min-width: 2px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .under.zoomed-under {
+    margin-bottom: 0.2rem;
+  }
+
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin: 0 0 var(--space-4) !important;
+    font-size: 0.66rem !important;
+    line-height: 1.4 !important;
+    color: var(--text-faint);
+  }
+
+  .under .brace {
+    border-top: 1px solid var(--text-faint);
+    padding-top: 0.15rem;
+  }
+
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem var(--space-3);
+    margin: 0 0 var(--space-3) !important;
+    font-size: 0.68rem !important;
+    line-height: 1.5 !important;
+    color: var(--text-faint);
+  }
+
+  .key .k {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    margin-right: 0.35rem;
+    border-radius: 2px;
+    vertical-align: -1px;
+  }
+
+  .k.emb {
+    background: color-mix(in srgb, var(--amber) 45%, var(--bg-1));
+  }
+
+  .k.attn {
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+  }
+
+  .k.ffn {
+    background: color-mix(in srgb, var(--blue) 30%, var(--bg-1));
+  }
+
+  .k.norm {
+    background: var(--text-faint);
+  }
+
+  .panel {
+    min-height: 9.5rem;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--red);
+    border-radius: 0 6px 6px 0;
+    background: var(--bg-1);
+  }
+
+  .panel p {
+    margin: 0 0 var(--space-2) !important;
+    font-size: var(--text-sm) !important;
+    line-height: 1.6 !important;
+  }
+
+  .panel p:last-child {
+    margin-bottom: 0 !important;
+  }
+
+  .panel .what {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs) !important;
+    color: var(--text-faint);
+  }
+
+  .panel .how {
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+  }
+
+  .hex,
+  .reads,
+  .kvline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.5rem;
+    font-size: var(--text-xs) !important;
+  }
+
+  .hex .g,
+  .reads .g,
+  .kvline span {
+    padding: 0.15rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-2);
+    color: var(--text);
+  }
+
+  .reads .g {
+    border-style: dashed;
+    color: var(--text-muted);
+  }
+
+  .g.a,
+  .kvline .k-key {
+    border-color: var(--amber);
+  }
+
+  .g.c,
+  .kvline .k-val {
+    border-color: var(--blue);
+  }
+
+  .kvline .k-val {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  figcaption {
+    margin-top: var(--space-3);
+    color: var(--text-faint);
+    text-align: center;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  @media (max-width: 560px) {
+    .seg .in {
+      padding: 0 0.15rem;
+    }
+  }
+</style>

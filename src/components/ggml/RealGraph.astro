@@ -1,0 +1,144 @@
+---
+// Level 2 of "Inside ggml": a real graph, node by node.
+// The 164 nodes of the first pass of the run of part 1 (five tokens through stories260K), in
+// the order they were computed, recorded by probes/ggml_trace.cpp. One square per node; point
+// at one to see what it is.
+import '../../styles/gfig.css';
+import trace from '../../data/ggml/trace-stories260k.json';
+
+const pass = trace.passes[0];
+const nodes = pass.nodes;
+const byId = new Map<string, { name: string }>([
+  ...nodes.map((n) => [`n${n.i}`, { name: n.name || `node ${n.i}` }] as [string, { name: string }]),
+  ...pass.leafs.map((l) => [l.id, { name: l.name }] as [string, { name: string }]),
+]);
+const groups = [...new Set(nodes.map((n) => String(n.group)))];
+const groupName = (g: string) => (g === 'in' ? 'before the blocks' : g === 'out' ? 'after the blocks' : `block ${g}`);
+const kind = (n: (typeof nodes)[number]) => (n.kind === 'view' ? 'view' : n.buf === 'cache' ? 'cache' : n.inplace ? 'inplace' : 'data');
+const where = (n: (typeof nodes)[number]) =>
+  n.kind === 'view'
+    ? `a view: no bytes of its own, it looks at ${byId.get(n.view_of ?? '')?.name ?? 'its input'}`
+    : n.buf === 'cache'
+      ? `written into the cache buffer, at byte ${n.off}`
+      : `${n.nbytes} bytes of the compute buffer, at byte ${n.off}${n.inplace ? ', the place of its input' : ''}`;
+const num = (x: number) => x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+---
+
+<figure class="gf real" data-picker data-default="n6" aria-label="The 164 nodes of a real pass, in the order computed">
+  <p class="legend">
+    <span><i class="data" />computes into new bytes · {nodes.filter((n) => kind(n) === 'data').length}</span>
+    <span><i class="inplace" />computes into the bytes of its input · {nodes.filter((n) => kind(n) === 'inplace').length}</span>
+    <span><i class="cache" />writes into the cache · {nodes.filter((n) => kind(n) === 'cache').length}</span>
+    <span><i class="view" />a view: computes nothing · {nodes.filter((n) => kind(n) === 'view').length}</span>
+  </p>
+  <div class="rows">
+    {
+      groups.map((g) => (
+        <div class="row">
+          <span class="g mono">{groupName(g)}</span>
+          <span class="cells">
+            {
+              nodes
+                .filter((n) => String(n.group) === g)
+                .map((n) => <button type="button" class={`c ${kind(n)}`} data-pick={`n${n.i}`} aria-label={`node ${n.i}: ${n.op}`} />)
+            }
+          </span>
+        </div>
+      ))
+    }
+  </div>
+  <div class="detail" aria-live="polite">
+    {
+      nodes.map((n) => (
+        <div data-detail={`n${n.i}`} hidden={n.i !== 6}>
+          <p>
+            <span class="name">
+              node {n.i} · {n.op}
+            </span>
+            <span class="facts">
+              {' '}
+              {n.name.trim() || 'unnamed'} · {n.ne.join(' × ')} {n.type} · {groupName(String(n.group))}
+            </span>
+          </p>
+          <p>{where(n)}.</p>
+          <p class="facts">reads: {n.src.map((s) => byId.get(s)?.name.trim() || s).join(', ')}</p>
+        </div>
+      ))
+    }
+  </div>
+  <figcaption>
+    <slot />
+    {num(nodes.length)} nodes and {num(pass.leafs.length)} leafs.
+  </figcaption>
+</figure>
+
+<script>
+  import '../../scripts/picker.ts';
+</script>
+
+<style>
+  .rows {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 8.5rem 1fr;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .g {
+    font-size: 0.68rem;
+    color: var(--text-faint);
+  }
+
+  .cells {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+
+  .c {
+    width: 0.95rem;
+    height: 0.95rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    cursor: pointer;
+  }
+
+  .c.data,
+  .legend i.data {
+    background: var(--gf-data);
+  }
+
+  .c.inplace,
+  .legend i.inplace {
+    background: var(--gf-data-soft);
+    border-color: var(--gf-data);
+  }
+
+  .c.cache,
+  .legend i.cache {
+    background: var(--gf-cache);
+  }
+
+  .c.view,
+  .legend i.view {
+    background: var(--bg-1);
+    border: 1px dashed var(--text-faint);
+  }
+
+  .c.on {
+    border: 1px solid var(--red);
+    outline: 1px solid var(--red);
+  }
+
+  @media (max-width: 640px) {
+    .row {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

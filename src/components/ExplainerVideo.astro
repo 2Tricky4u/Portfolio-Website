@@ -1,6 +1,7 @@
 ---
 // Drop into the website's src/components/. Plays a clip published by
-// explainers/bin/publish from public/explainers/<slug>/.
+// explainers/bin/publish from public/explainers/<slug>/: the mp4, which every
+// browser plays. (Until 2026-12-02 a webm was listed first; it was the larger file.)
 // Autoplay is muted + looped and is suppressed for prefers-reduced-motion
 // (the poster and native controls remain).
 interface Props {
@@ -26,7 +27,6 @@ const base = `/explainers/${slug}`;
     preload="none"
     data-explainer
   >
-    <source src={`${base}/${slug}.webm`} type="video/webm" />
     <source src={`${base}/${slug}.mp4`} type="video/mp4" />
   </video>
   {caption && <figcaption>{caption}</figcaption>}

@@ -1,0 +1,692 @@
+---
+// Inside one call of llama_process: the second step-through figure of the "Inside llama.cpp" page.
+// It opens step 8 of the run figure: the first call of the recorded run, a batch of five tokens.
+// Left: the batch and the memory. Middle: the graph. Right: ggml and the output buffer.
+import run from '../../data/llamacpp/run-stories260k.json';
+
+const toks = run.prompt_tokens;
+const first = run.calls[0];
+const ms = (x: number) => x.toFixed(1);
+const maxLogit = first.top[0].logit;
+
+interface Step {
+  name: string;
+  where: string;
+  title: string;
+  text: string;
+}
+
+const STEPS: Step[] = [
+  {
+    name: 'the batch arrives',
+    where: 'llama_process → llama_context::decode',
+    title: 'Five tokens, as the program wrote them',
+    text: `The call receives the batch: ${toks.length} ids, a position for each, all in text number 0, and a mark on the last one: scores are wanted for it only. From here on the context does everything; the program waits.`,
+  },
+  {
+    name: 'check it',
+    where: 'llama_batch_allocr::init',
+    title: 'Is this a batch the model can run?',
+    text: 'Every id must be a token of the vocabulary (0 to 511 here). Every position must follow the last one the memory holds for that text (it holds none yet), and inside the batch the positions of a text must leave no gap. A batch that fails a check is refused before anything is computed, and the call returns -1.',
+  },
+  {
+    name: 'cut it, find room',
+    where: 'llama_kv_cache::init_batch → split_simple, prepare, find_slot',
+    title: 'Pieces small enough to compute, and a cell for each token',
+    text: 'A batch may be larger than what one pass computes at once, so it is cut into micro-batches. This one fits in a single piece. The memory then looks for five free cells and finds cells 0 to 4. This is only a rehearsal: it notes the places and puts its table back as it was. If there were no room, the call would return 1 here and the cache would be untouched.',
+  },
+  {
+    name: 'room for the answer',
+    where: 'llama_context::output_reserve',
+    title: 'One row of 512 numbers',
+    text: 'The batch asked for scores for one token, so the output buffer needs one row with one number per token of the vocabulary. The buffer already exists; it only grows when a batch asks for more rows than any before it.',
+  },
+  {
+    name: 'claim the cells',
+    where: 'process_ubatch → llama_kv_cache::apply_ubatch',
+    title: 'The memory writes down who goes where',
+    text: 'Now the rehearsal is made real: cells 0 to 4 are marked as holding positions 0 to 4 of text 0. Only this table of labels changes. The keys and values themselves are not computed yet: they are results of the pass.',
+  },
+  {
+    name: 'build the graph',
+    where: 'llama_model::build_graph → llama_model_llama::graph',
+    title: 'Describe the whole pass, without computing anything',
+    text: 'The architecture’s own code lists every operation of the pass, in order: look up the vectors, then five times normalise, attention, add, normalise, feed-forward, add, then the last normalisation and the output matrix. The result is a graph of 164 operations. If the previous call had the same shape, this step is skipped and its graph is used again.',
+  },
+  {
+    name: 'place it',
+    where: 'ggml_backend_sched_alloc_graph',
+    title: 'ggml gives each operation a device and a place in memory',
+    text: 'The scheduler of ggml goes through the 164 operations and decides which device runs each. Here there is one device, so all of them go to the processor, as one group. It then gives every intermediate result a place in the scratch space that was measured when the context was created: nothing is allocated now.',
+  },
+  {
+    name: 'fill the inputs',
+    where: 'llm_graph_result::set_inputs',
+    title: 'The graph gets its data',
+    text: 'A graph has holes where the data of this call goes. Four objects fill them: the token ids, their positions, the cache rows to write to with the mask of what each token may read, and the numbers of the columns that want scores. The graph itself did not depend on which tokens are in the batch, only on how many: that is why it can be kept for the next call.',
+  },
+  {
+    name: 'compute',
+    where: 'llama_context::graph_compute → ggml_backend_sched_graph_compute_async',
+    title: 'The backend runs the operations',
+    text: 'The processor backend runs the 164 operations in order on its threads. In each block, attention writes the keys and values of the five tokens into the cache rows that were claimed, and reads them back. This is where all the arithmetic of the model happens, and it is entirely inside ggml.',
+  },
+  {
+    name: 'collect',
+    where: 'ggml_backend_tensor_get_async',
+    title: 'The scores leave the graph',
+    text: `The last operation gives one row of 512 scores. It is copied from the graph’s memory into the output buffer, and the call returns 0: done. The whole call took ${ms(first.ms_process)} ms in this run.`,
+  },
+  {
+    name: 'read the row',
+    where: 'llama_get_logits_ith(ctx, -1)',
+    title: 'The program, or the sampler, asks for the row',
+    text: `On another device the pass may still be running when the call returns: asking for the scores is what waits for it to finish. The row is then read by the sampler. Its three highest numbers here are ${first.top.map((t) => `${t.logit.toFixed(2)} for "${t.piece}"`).join(', ')}.`,
+  },
+];
+
+const PILL: [number, number, number, string][] = [
+  [0, 20, 146, `${toks.length} tokens, from the program`],
+  [7, 375, 78, `ids ${toks.map((t) => t.id).join(' ')}`],
+  [8, 375, 78, '64 numbers per token'],
+  [9, 715, 218, 'one row of 512 scores'],
+  [10, 715, 218, 'to the sampler'],
+];
+const pillPath = PILL.map(([s, x, y]) => `${s}:${x},${y}`).join(' ');
+const pillSteps = (i: number) => {
+  const from = PILL[i][0];
+  const to = i + 1 < PILL.length ? PILL[i + 1][0] - 1 : STEPS.length - 1;
+  return Array.from({ length: to - from + 1 }, (_, k) => from + k).join(' ');
+};
+
+const ROWS = [
+  { label: 'id', values: toks.map((t) => String(t.id)) },
+  { label: 'position', values: toks.map((_, i) => String(i)) },
+  { label: 'text', values: toks.map(() => '0') },
+  { label: 'scores?', values: toks.map((_, i) => (i === toks.length - 1 ? 'yes' : '·')) },
+];
+const CHAIN = [
+  { y: 156, t: 'normalise' },
+  { y: 182, t: 'attention', cache: true },
+  { y: 208, t: 'add' },
+  { y: 234, t: 'normalise' },
+  { y: 260, t: 'feed-forward' },
+  { y: 286, t: 'add' },
+];
+const INPUTS = ['tokens', 'positions', 'cache rows', 'output rows'];
+---
+
+<figure class="call" data-stepper data-interval="7500" tabindex="0" aria-label="One call of llama_process, step by step">
+  <ol class="strip" aria-label="Steps of the call">
+    {
+      STEPS.map((s, i) => (
+        <li>
+          <button type="button" data-go={i}>
+            <span class="num">{i + 1}</span>
+            <span class="nm">{s.name}</span>
+          </button>
+        </li>
+      ))
+    }
+  </ol>
+
+  <p class="slide mono">the drawing is wider than this screen: slide it sideways</p>
+  <div class="stage">
+    <svg viewBox="0 0 960 412" role="img" aria-label="Left, the batch and the memory. Middle, the graph. Right, ggml's scheduler and backend, and the output buffer.">
+      <defs>
+        <marker id="call-arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+          <path d="M0,0 L9,4.5 L0,9 Z" class="head"></path>
+        </marker>
+      </defs>
+
+      <!-- the batch -->
+      <text class="title" x="20" y="30" data-at="0 1 2 7">the batch · what the program wrote</text>
+      {
+        ROWS.map((row, r) => (
+          <g class="brow" data-at={r === 0 ? '0 1 7' : r === 1 ? '0 1 2 4' : r === 2 ? '0 1' : '0 3'}>
+            <text class="lbl" x="20" y={59 + r * 24}>{row.label}</text>
+            {row.values.map((v, i) => (
+              <>
+                <rect x={96 + i * 31} y={44 + r * 24} width="29" height="20" rx="3" />
+                <text class="val" x={110.5 + i * 31} y={58 + r * 24}>{v}</text>
+              </>
+            ))}
+            <text class="tick" x="256" y={59 + r * 24} data-from="1">✓</text>
+          </g>
+        ))
+      }
+
+      <!-- the memory -->
+      <text class="title" x="20" y="192" data-at="2 4 8">the memory · 256 cells, 6 drawn</text>
+      <text class="lbl" x="20" y="215">position</text>
+      {
+        [0, 1, 2, 3, 4, 5].map((i) => (
+          <g class={`cell ${i < toks.length ? 'take' : ''}`}>
+            <rect x={100 + i * 26} y="200" width="24" height="22" rx="3" data-at={i < toks.length ? '2' : ''} class={i < toks.length ? 'c' : ''} />
+            {i < toks.length && <text class="val" x={112 + i * 26} y="215" data-from="4">{i}</text>}
+            <text class="idx" x={112 + i * 26} y="234">{i}</text>
+          </g>
+        ))
+      }
+      <text class="idx s" x="260" y="215">…</text>
+      <text class="idx s" x="20" y="234">cell number</text>
+      {
+        [0, 1, 2, 3, 4].map((b) => (
+          <g class="krow" data-at="8">
+            <text class="lbl" x="20" y={257 + b * 17}>block {b}</text>
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <rect x={100 + i * 26} y={247 + b * 17} width="24" height="12" rx="2" class={i < toks.length ? 'kv' : ''} data-from={i < toks.length ? '8' : undefined} />
+            ))}
+          </g>
+        ))
+      }
+      <text class="idx s" x="20" y="348">one key and one value per cell and block:</text>
+      <text class="idx s" x="20" y="361">256 × 5 × 2 rows of 32 numbers = 0.16 MiB</text>
+
+      <!-- the graph -->
+      <g class="graph made" data-from="5">
+        <text class="title" x="300" y="30" data-at="5 6 7 8">the graph · 164 operations</text>
+        <rect class="frame" x="300" y="40" width="330" height="348" rx="6" data-at="5"></rect>
+        {
+          INPUTS.map((name, i) => (
+            <g class="inp" data-at="7">
+              <rect x={309 + i * 79} y="50" width="75" height="22" rx="11" />
+              <text class="val" x={346.5 + i * 79} y="65">{name}</text>
+            </g>
+          ))
+        }
+        <g class="op" data-at="5 8"><rect x="365" y="104" width="200" height="20" rx="4"></rect><text class="val" x="465" y="118">look up the vectors</text></g>
+        <rect class="loop" x="330" y="134" width="270" height="182" rx="6"></rect>
+        <text class="idx s" x="338" y="148">× 5 blocks</text>
+        {
+          CHAIN.map((c) => (
+            <g class="op" data-at="5 8">
+              <rect x="365" y={c.y} width="200" height="20" rx="4" />
+              <text class="val" x="465" y={c.y + 14}>{c.t}</text>
+            </g>
+          ))
+        }
+        <g class="op" data-at="5 8"><rect x="365" y="330" width="200" height="20" rx="4"></rect><text class="val" x="465" y="344">normalise</text></g>
+        <g class="op" data-at="5 8 9"><rect x="365" y="356" width="200" height="22" rx="4"></rect><text class="val" x="465" y="371">output matrix → scores</text></g>
+        <path class="wire" d="M465,124 L465,156 M465,176 L465,182 M465,202 L465,208 M465,228 L465,234 M465,254 L465,260 M465,280 L465,286 M465,306 L465,330 M465,350 L465,356"></path>
+      </g>
+
+      <!-- ggml and the output -->
+      <g class="box" data-at="6">
+        <rect x="670" y="40" width="270" height="50" rx="6"></rect>
+        <text class="t" x="684" y="59">ggml · scheduler</text>
+        <text class="d" x="684" y="76">164 of 164 operations → the CPU, 1 group</text>
+      </g>
+      <g class="box" data-at="8">
+        <rect x="670" y="100" width="270" height="50" rx="6"></rect>
+        <text class="t" x="684" y="119">ggml · CPU backend</text>
+        <text class="d" x="684" y="136">runs them in order, on 4 threads</text>
+      </g>
+      <g class="box" data-at="6 8">
+        <rect x="670" y="160" width="270" height="46" rx="6"></rect>
+        <text class="t" x="684" y="179">scratch space · 0.02 MiB</text>
+        <text class="d" x="684" y="195">measured when the context was created</text>
+      </g>
+      <g class="box" data-at="3 9 10">
+        <rect x="670" y="248" width="270" height="116" rx="6"></rect>
+        <text class="t" x="684" y="267">output buffer</text>
+        <text class="d" x="684" y="283">1 row × 512 scores</text>
+        <rect class="rowbar" x="684" y="292" width="242" height="10" rx="2" data-from="9"></rect>
+        {
+          first.top.map((t, i) => (
+            <g class="top" data-from="10">
+              <text class="d" x="684" y={320 + i * 14}>{JSON.stringify(t.piece)}</text>
+              <rect x="748" y={312 + i * 14} width={(t.logit / maxLogit) * 130} height="8" rx="2" />
+              <text class="d" x={884} y={320 + i * 14}>{t.logit.toFixed(2)}</text>
+            </g>
+          ))
+        }
+      </g>
+      <g class="ret" data-from="9"><rect x="670" y="374" width="100" height="24" rx="12"></rect><text class="val" x="720" y="390">returns 0</text></g>
+
+      <g class="flows">
+        <path data-at="2" d="M226,138 L226,196" marker-end="url(#call-arrow)"></path>
+        <path data-at="6" d="M630,65 L668,65" marker-end="url(#call-arrow)"></path>
+        <path data-at="7" d="M270,61 L307,61" marker-end="url(#call-arrow)"></path>
+        <path data-at="8" d="M805,90 L805,98" marker-end="url(#call-arrow)"></path>
+        <path data-at="8" d="M363,192 L290,192 L290,281 L262,281" marker-end="url(#call-arrow)"></path>
+        <path data-at="8" d="M630,125 L668,125" marker-end="url(#call-arrow)"></path>
+        <path data-at="9" d="M565,367 L650,367 L650,297 L668,297" marker-end="url(#call-arrow)"></path>
+      </g>
+      <text class="note" x="283" y="238" transform="rotate(-90 283 238)" data-at="8">keys, values</text>
+
+      <g class="pill" data-mover data-path={pillPath}>
+        <rect x="0" y="0" width="180" height="22" rx="11"></rect>
+        {PILL.map(([, , , text], i) => <text x="90" y="15" data-at={pillSteps(i)}>{text}</text>)}
+      </g>
+    </svg>
+  </div>
+
+  <div class="say" aria-live="polite">
+    {
+      STEPS.map((s, i) => (
+        <div data-step={i} hidden={i > 0}>
+          <p class="head">
+            <span class="n mono">step {i + 1} of {STEPS.length}</span>
+            <strong>{s.title}</strong>
+          </p>
+          <p class="where mono">{s.where}</p>
+          <p>{s.text}</p>
+        </div>
+      ))
+    }
+  </div>
+
+  <div class="controls mono">
+    <button type="button" data-prev aria-label="Previous step">← back</button>
+    <button type="button" data-play aria-pressed="false"><span class="when-off">▶ play</span><span class="when-on">❚❚ pause</span></button>
+    <button type="button" data-next aria-label="Next step">next →</button>
+    <span data-count></span>
+    <span class="hint">or use the arrow keys</span>
+  </div>
+  <figcaption><slot /></figcaption>
+</figure>
+
+<script>
+  import '../../scripts/stepper.ts';
+</script>
+
+<style>
+  .call {
+    margin: var(--space-5) 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-0);
+  }
+
+  .call:focus-visible {
+    outline: 1px solid var(--border);
+  }
+
+  .strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin: 0 0 var(--space-3) !important;
+    padding: 0 !important;
+    list-style: none;
+  }
+
+  .strip li {
+    margin: 0 !important;
+  }
+
+  .strip button,
+  .controls button {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    line-height: 1.3;
+    color: var(--text-faint);
+    background: var(--bg-1);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.25rem 0.5rem;
+    cursor: pointer;
+  }
+
+  .strip .num {
+    margin-right: 0.3rem;
+  }
+
+  .strip button.done {
+    color: var(--text-muted);
+  }
+
+  .strip button.on {
+    color: var(--text);
+    border-color: var(--red);
+  }
+
+  .strip button.on .num {
+    color: var(--red);
+  }
+
+  .strip button:hover,
+  .controls button:hover {
+    color: var(--text);
+  }
+
+  .stage {
+    overflow-x: auto;
+  }
+
+  .slide {
+    display: none;
+    margin: 0 0 var(--space-2) !important;
+    font-size: 0.66rem !important;
+    color: var(--text-faint);
+  }
+
+  @media (max-width: 860px) {
+    .slide {
+      display: block;
+    }
+  }
+
+  svg {
+    display: block;
+    width: 100%;
+    min-width: 760px;
+    height: auto;
+  }
+
+  text {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+    font-size: 10.5px;
+    fill: var(--text-muted);
+  }
+
+  .title {
+    font-size: 11px;
+    fill: var(--text-muted);
+    transition: fill 0.4s ease;
+  }
+
+  .title.on {
+    fill: var(--text);
+  }
+
+  .lbl {
+    fill: var(--text-faint);
+  }
+
+  .val {
+    text-anchor: middle;
+    fill: var(--text);
+    font-size: 10px;
+  }
+
+  .idx {
+    text-anchor: middle;
+    fill: var(--text-faint);
+    font-size: 9px;
+  }
+
+  .idx.s {
+    text-anchor: start;
+    font-size: 9.5px;
+  }
+
+  rect {
+    fill: var(--bg-2);
+    stroke: var(--border);
+    transition: stroke 0.4s ease, fill 0.4s ease;
+  }
+
+  .brow.on rect {
+    stroke: var(--red);
+  }
+
+  .brow.on .lbl {
+    fill: var(--text);
+  }
+
+  .tick {
+    fill: var(--green);
+    font-size: 11px;
+    opacity: 0;
+  }
+
+  .tick.shown {
+    opacity: 1;
+  }
+
+  /* memory cells: reserved (dashed red) at the rehearsal, labelled once claimed */
+  .cell rect.on {
+    stroke: var(--red);
+    stroke-dasharray: 3 2;
+  }
+
+  .cell .val {
+    opacity: 0;
+    fill: var(--amber);
+  }
+
+  .cell .val.shown {
+    opacity: 1;
+  }
+
+  .krow rect {
+    fill: var(--bg-1);
+  }
+
+  .krow rect.kv.shown {
+    fill: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+    stroke: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+  }
+
+  .krow.on .lbl {
+    fill: var(--text);
+  }
+
+  .ready .made {
+    transition: opacity 0.6s ease;
+  }
+
+  .ready .made:not(.shown) {
+    opacity: 0.14;
+  }
+
+  .frame,
+  .loop {
+    fill: none;
+  }
+
+  .loop {
+    stroke-dasharray: 4 3;
+  }
+
+  .frame.on {
+    stroke: var(--red);
+  }
+
+  .inp.on rect,
+  .op.on rect {
+    stroke: var(--red);
+  }
+
+  .wire {
+    fill: none;
+    stroke: var(--text-faint);
+    stroke-width: 1;
+  }
+
+  .box .t {
+    fill: var(--text);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .box.on > rect {
+    stroke: var(--red);
+    fill: color-mix(in srgb, var(--red) 7%, var(--bg-2));
+  }
+
+  .box > rect.rowbar,
+  .box.on > rect.rowbar {
+    fill: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+    stroke: none;
+    opacity: 0;
+  }
+
+  .box > rect.rowbar.shown {
+    opacity: 1;
+  }
+
+  .top {
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+
+  .top.shown {
+    opacity: 1;
+  }
+
+  .top rect {
+    fill: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+    stroke: none;
+  }
+
+  .ret {
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+
+  .ret.shown {
+    opacity: 1;
+  }
+
+  .ret rect {
+    fill: var(--bg-0);
+    stroke: var(--green);
+  }
+
+  .flows path {
+    fill: none;
+    stroke: var(--red);
+    stroke-width: 1.6;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+
+  .flows path.on {
+    opacity: 1;
+  }
+
+  .head {
+    fill: var(--red);
+  }
+
+  .note {
+    fill: var(--red-soft);
+    font-size: 9.5px;
+    text-anchor: middle;
+    opacity: 0;
+  }
+
+  .note.on {
+    opacity: 1;
+  }
+
+  .pill {
+    opacity: 0;
+    transition: transform 0.9s var(--ease-out), opacity 0.4s ease;
+  }
+
+  .pill.shown {
+    opacity: 1;
+  }
+
+  .pill rect {
+    fill: var(--bg-0);
+    stroke: var(--amber);
+    stroke-width: 1.25;
+  }
+
+  .pill text {
+    fill: var(--amber);
+    text-anchor: middle;
+    opacity: 0;
+  }
+
+  .pill text.on {
+    opacity: 1;
+  }
+
+  .say {
+    margin-top: var(--space-3);
+    min-height: 11rem;
+    padding: var(--space-3);
+    border-left: 2px solid var(--red);
+    background: var(--bg-1);
+    border-radius: 0 6px 6px 0;
+  }
+
+  .say p {
+    margin: 0 0 var(--space-2) !important;
+    font-size: var(--text-sm) !important;
+    line-height: 1.6 !important;
+  }
+
+  .say p:last-child {
+    margin-bottom: 0 !important;
+  }
+
+  .say .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2rem var(--space-3);
+  }
+
+  .say .head strong {
+    color: var(--text);
+    font-size: var(--text-base);
+  }
+
+  .say .n {
+    font-size: var(--text-xs);
+    color: var(--text-faint);
+  }
+
+  .say .where {
+    color: var(--amber);
+    font-size: var(--text-xs) !important;
+    overflow-wrap: anywhere;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: var(--space-3);
+    font-size: 0.7rem;
+    color: var(--text-faint);
+  }
+
+  .controls [data-play] {
+    color: var(--text);
+    border-color: var(--red);
+  }
+
+  .controls .when-on,
+  .playing .controls .when-off {
+    display: none;
+  }
+
+  .playing .controls .when-on {
+    display: inline;
+  }
+
+  .controls [data-count] {
+    margin-left: var(--space-2);
+  }
+
+  .controls .hint {
+    margin-left: auto;
+  }
+
+  figcaption {
+    margin-top: var(--space-3);
+    color: var(--text-faint);
+    text-align: center;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pill,
+    .flows path,
+    .ready .made {
+      transition: none;
+    }
+  }
+</style>

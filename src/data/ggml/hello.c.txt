@@ -1,0 +1,339 @@
+// ggml-hello: the smallest complete program on ggml, and everything that can be read off it.
+// It computes p = soft_max(W2 . relu(W1 . x + b1)) for two input vectors on the CPU backend:
+// three weights in a buffer of their own, a graph of five operations, a scheduler that places
+// and runs it. Then it prints, as JSON, what each tensor header holds at three moments
+// (created, placed in memory, computed), the order of the graph, and the sizes of the buffers.
+// Real data for the "Inside ggml" page: its running example.
+// With one argument (tensors, graph or run) it prints that part only, as plain lines for a
+// terminal: the same values, read from the same objects (tapes/ggml-hello-run).
+//
+//   P=$PWD/tools/llama-master/prefix
+//   gcc -O1 probes/ggml_hello.c -I$P/include -L$P/lib -lggml -lggml-base \
+//       -Wl,--no-as-needed -lggml-cpu -Wl,-rpath,$P/lib -lm -o tools/bin/ggml-hello
+//   tools/bin/ggml-hello            # everything, as JSON
+//   tools/bin/ggml-hello tensors    # or: graph, run
+#include "ggml.h"
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
+
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+// Two ways of printing. Without an argument everything is printed as JSON, through printf.
+// With an argument the JSON goes to /dev/null and plain() prints the part that was asked for.
+static FILE * json = NULL;
+static const char * part = NULL;
+#define printf(...) fprintf(json, __VA_ARGS__)
+#define plain(...) fprintf(stdout, __VA_ARGS__)
+static int is(const char * a, const char * b) { return a && strcmp(a, b) == 0; }
+
+static void dump_stage(const char * stage, struct ggml_cgraph * gf, struct ggml_tensor ** extra, int n_extra, int last);
+static void dump_struct(void);
+static void dump_buffer(const char * key, ggml_backend_buffer_t buffer);
+static void dump_devices(void);
+static void dump_graph_print(struct ggml_cgraph * gf);
+static bool snapshot(struct ggml_tensor * t, bool ask, void * user_data);
+static void * base_w = NULL;  // base addresses of the two buffers, to print offsets and not addresses
+static void * base_c = NULL;
+
+int main(int argc, char ** argv) {
+    part = argc > 1 ? argv[1] : NULL;
+    if (part && !is(part, "tensors") && !is(part, "graph") && !is(part, "run")) {
+        fprintf(stderr, "usage: %s [tensors|graph|run]\n", argv[0]);
+        return 1;
+    }
+    json = part ? fopen("/dev/null", "w") : stdout;
+    printf("{\n");
+    dump_struct();
+    dump_devices();
+
+    // [1] a device, and a backend on it
+    ggml_backend_t backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, NULL);
+
+    // [2] the weights: headers in a context that holds no data...
+    struct ggml_init_params params_w = { ggml_tensor_overhead() * 3, NULL, /* no_alloc */ true };
+    struct ggml_context * ctx_w = ggml_init(params_w);
+    struct ggml_tensor * W1 = ggml_new_tensor_2d(ctx_w, GGML_TYPE_F32, 4, 3);
+    struct ggml_tensor * b1 = ggml_new_tensor_1d(ctx_w, GGML_TYPE_F32, 3);
+    struct ggml_tensor * W2 = ggml_new_tensor_2d(ctx_w, GGML_TYPE_F32, 3, 2);
+    ggml_set_name(W1, "W1");
+    ggml_set_name(b1, "b1");
+    ggml_set_name(W2, "W2");
+    struct ggml_tensor * weights[3] = { W1, b1, W2 };
+    printf(" \"weights_ctx\": {\"mem_size\": %zu, \"used\": %zu},\n", ggml_get_mem_size(ctx_w), ggml_used_mem(ctx_w));
+    dump_stage("weights_created", NULL, weights, 3, 0);
+
+    // ...then one buffer for all of them, and their numbers copied in
+    ggml_backend_buffer_t buf_w = ggml_backend_alloc_ctx_tensors(ctx_w, backend);
+    base_w = ggml_backend_buffer_get_base(buf_w);
+    const float w1[12] = { 1, 0, -1, 0,   0, 1, 0, -1,   1, 1, 1, 1 };
+    const float bb[3]  = { 0, 0, -8 };
+    const float w2[6]  = { 1, -1, 0,   0, 0, 1 };
+    ggml_backend_tensor_set(W1, w1, 0, ggml_nbytes(W1));
+    ggml_backend_tensor_set(b1, bb, 0, ggml_nbytes(b1));
+    ggml_backend_tensor_set(W2, w2, 0, ggml_nbytes(W2));
+    dump_stage("weights_placed", NULL, weights, 3, 0);
+
+    // [3] the graph: each call adds one header, nothing is computed
+    struct ggml_init_params params_g = { ggml_tensor_overhead() * 16 + ggml_graph_overhead_custom(16, false), NULL, /* no_alloc */ true };
+    struct ggml_context * ctx_g = ggml_init(params_g);
+    struct ggml_tensor * x = ggml_new_tensor_2d(ctx_g, GGML_TYPE_F32, 4, 2);
+    ggml_set_name(x, "x");
+    ggml_set_input(x);
+    struct ggml_tensor * h = ggml_mul_mat(ctx_g, W1, x);
+    struct ggml_tensor * a = ggml_add(ctx_g, h, b1);
+    struct ggml_tensor * r = ggml_relu(ctx_g, a);
+    struct ggml_tensor * o = ggml_mul_mat(ctx_g, W2, r);
+    struct ggml_tensor * p = ggml_soft_max(ctx_g, o);
+    ggml_set_name(h, "h");
+    ggml_set_name(a, "a");
+    ggml_set_name(r, "r");
+    ggml_set_name(o, "o");
+    ggml_set_name(p, "p");
+    ggml_set_output(p);
+
+    struct ggml_cgraph * gf = ggml_new_graph_custom(ctx_g, 16, false);
+    ggml_build_forward_expand(gf, p);
+    printf(" \"graph_ctx\": {\"mem_size\": %zu, \"used\": %zu, \"graph_overhead\": %zu},\n",
+           ggml_get_mem_size(ctx_g), ggml_used_mem(ctx_g), ggml_graph_overhead_custom(16, false));
+    dump_stage("graph_built", gf, NULL, 0, 0);
+    dump_graph_print(gf);
+
+    // [4] a scheduler: it gives every node a backend and a place in a compute buffer
+    ggml_backend_sched_t sched = ggml_backend_sched_new(&backend, NULL, 1, 16, false, true);
+    ggml_backend_sched_alloc_graph(sched, gf);
+    base_c = x->buffer ? ggml_backend_buffer_get_base(x->buffer) : NULL;
+    dump_stage("graph_placed", gf, NULL, 0, 0);
+
+    // [5] the input goes in, the graph runs, the result comes out
+    const float xs[8] = { 3, 1, 2, 2,   1, 5, 0, 4 };
+    ggml_backend_tensor_set(x, xs, 0, ggml_nbytes(x));
+    printf(" \"steps\": [\n");
+    snapshot(NULL, false, NULL);
+    ggml_backend_sched_set_eval_callback(sched, snapshot, NULL);  // only to print the buffer after each node
+    ggml_backend_sched_graph_compute(sched, gf);
+    printf("\n ],\n");
+    float out[4];
+    ggml_backend_tensor_get(p, out, 0, ggml_nbytes(p));
+    // [6]
+
+    if (is(part, "run")) {
+        plain("result p: %.6f %.6f %.6f %.6f\n", out[0], out[1], out[2], out[3]);
+    }
+    printf(" \"result\": [%.6f, %.6f, %.6f, %.6f],\n", out[0], out[1], out[2], out[3]);
+    printf(" \"input\": [3, 1, 2, 2, 1, 5, 0, 4],\n");
+    printf(" \"n_splits\": %d,\n", ggml_backend_sched_get_n_splits(sched));
+    printf(" \"backend\": \"%s\",\n", ggml_backend_name(backend));
+    printf(" \"compute_buffer_size\": %zu,\n", ggml_backend_sched_get_buffer_size(sched, backend));
+    dump_buffer("weights_buffer", buf_w);
+    dump_buffer("compute_buffer", x->buffer);
+    dump_stage("computed", gf, NULL, 0, 1);
+    printf("}\n");
+
+    ggml_backend_sched_free(sched);
+    ggml_free(ctx_g);
+    ggml_backend_buffer_free(buf_w);
+    ggml_free(ctx_w);
+    ggml_backend_free(backend);
+    return 0;
+}
+
+// ---- what follows only prints ---------------------------------------------------------------------
+
+// the registry: which backends this build has, and which devices they found on this machine
+static void dump_devices(void) {
+    printf(" \"backends_registered\": [");
+    for (size_t i = 0; i < ggml_backend_reg_count(); i++) {
+        printf("%s\"%s\"", i ? ", " : "", ggml_backend_reg_name(ggml_backend_reg_get(i)));
+    }
+    printf("],\n \"devices\": [\n");
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        size_t mem_free = 0, mem_total = 0;
+        ggml_backend_dev_memory(dev, &mem_free, &mem_total);
+        const enum ggml_backend_dev_type type = ggml_backend_dev_type(dev);
+        printf("  {\"name\": \"%s\", \"description\": \"%s\", \"type\": \"%s\", \"memory_free\": %zu, \"memory_total\": %zu, \"buffer_type\": \"%s\"}%s\n",
+               ggml_backend_dev_name(dev), ggml_backend_dev_description(dev),
+               type == GGML_BACKEND_DEVICE_TYPE_CPU ? "CPU" : type == GGML_BACKEND_DEVICE_TYPE_GPU ? "GPU" : type == GGML_BACKEND_DEVICE_TYPE_IGPU ? "IGPU" : "other",
+               mem_free, mem_total, ggml_backend_buft_name(ggml_backend_dev_buffer_type(dev)), i + 1 < ggml_backend_dev_count() ? "," : "");
+    }
+    printf(" ],\n");
+}
+
+// what ggml itself prints about the graph (ggml_graph_print), line by line: it is the only public
+// way to see the order of the leafs
+static char printed[4096];
+static void keep_line(enum ggml_log_level level, const char * text, void * user_data) {
+    (void) level; (void) user_data;
+    strncat(printed, text, sizeof(printed) - strlen(printed) - 1);
+}
+static void dump_graph_print(struct ggml_cgraph * gf) {
+    ggml_log_set(keep_line, NULL);
+    ggml_graph_print(gf);
+    ggml_log_set(NULL, NULL);
+    printf(" \"graph_print\": [");
+    int first = 1;
+    for (char * line = strtok(printed, "\n"); line; line = strtok(NULL, "\n")) {
+        if (is(part, "graph")) plain("%s\n", line);
+        printf("%s\"%s\"", first ? "" : ", ", line);
+        first = 0;
+    }
+    printf("],\n");
+}
+
+// called by the scheduler around every node: print the whole compute buffer, 16 numbers, after the node ran
+static bool snapshot(struct ggml_tensor * t, bool ask, void * user_data) {
+    (void) user_data;
+    static int n = 0;
+    if (ask) {
+        return true;
+    }
+    const float * f = (const float *) base_c;
+    if (is(part, "run")) {
+        if (n == 0) plain("the compute buffer, 16 floats, after each step:\n");
+        plain("  %-10s", t ? t->name : "x written");
+        for (int i = 0; i < 16; i++) plain("%6.3g", f[i]);
+        plain("\n");
+    }
+    printf("%s  {\"after\": \"%s\", \"buffer\": [", n++ ? ",\n" : "", t ? t->name : "");
+    for (int i = 0; i < 16; i++) {
+        printf("%s%.6g", i ? ", " : "", f[i]);
+    }
+    printf("]}");
+    return true;
+}
+
+static void dump_struct(void) {
+#define FIELD(f) printf("  {\"name\": \"%s\", \"offset\": %zu, \"size\": %zu}", #f, offsetof(struct ggml_tensor, f), sizeof(((struct ggml_tensor *) 0)->f))
+    printf(" \"tensor_size\": %zu,\n \"tensor_overhead\": %zu,\n \"graph_overhead_default\": %zu,\n \"default_graph_size\": %d,\n",
+           sizeof(struct ggml_tensor), ggml_tensor_overhead(), ggml_graph_overhead(), GGML_DEFAULT_GRAPH_SIZE);
+    printf(" \"max_dims\": %d, \"max_src\": %d, \"max_name\": %d, \"mem_align\": %d,\n", GGML_MAX_DIMS, GGML_MAX_SRC, GGML_MAX_NAME, GGML_MEM_ALIGN);
+    printf(" \"fields\": [\n");
+    FIELD(type); printf(",\n");
+    FIELD(buffer); printf(",\n");
+    FIELD(ne); printf(",\n");
+    FIELD(nb); printf(",\n");
+    FIELD(op); printf(",\n");
+    FIELD(op_params); printf(",\n");
+    FIELD(flags); printf(",\n");
+    FIELD(src); printf(",\n");
+    FIELD(view_src); printf(",\n");
+    FIELD(view_offs); printf(",\n");
+    FIELD(data); printf(",\n");
+    FIELD(name); printf(",\n");
+    FIELD(extra); printf(",\n");
+    FIELD(padding); printf("\n ],\n");
+#undef FIELD
+}
+
+static void dump_buffer(const char * key, ggml_backend_buffer_t buffer) {
+    const char * usage = ggml_backend_buffer_get_usage(buffer) == GGML_BACKEND_BUFFER_USAGE_WEIGHTS ? "weights"
+                       : ggml_backend_buffer_get_usage(buffer) == GGML_BACKEND_BUFFER_USAGE_COMPUTE ? "compute" : "any";
+    printf(" \"%s\": {\"type\": \"%s\", \"size\": %zu, \"alignment\": %zu, \"usage\": \"%s\", \"is_host\": %s},\n", key,
+           ggml_backend_buffer_name(buffer), ggml_backend_buffer_get_size(buffer), ggml_backend_buffer_get_alignment(buffer), usage,
+           ggml_backend_buffer_is_host(buffer) ? "true" : "false");
+}
+
+static void dump_tensor(const struct ggml_tensor * t, int with_values) {
+    printf("   {\"name\": \"%s\", \"op\": \"%s\", \"type\": \"%s\", \"ne\": [%lld, %lld, %lld, %lld], \"nb\": [%zu, %zu, %zu, %zu], \"n_dims\": %d, \"nbytes\": %zu, \"flags\": %d",
+           t->name, ggml_op_desc(t), ggml_type_name(t->type), (long long) t->ne[0], (long long) t->ne[1], (long long) t->ne[2], (long long) t->ne[3],
+           t->nb[0], t->nb[1], t->nb[2], t->nb[3], ggml_n_dims(t), ggml_nbytes(t), t->flags);
+    printf(", \"src\": [");
+    for (int i = 0, first = 1; i < GGML_MAX_SRC; i++) {
+        if (t->src[i]) { printf("%s\"%s\"", first ? "" : ", ", t->src[i]->name); first = 0; }
+    }
+    printf("]");
+    if (t->buffer == NULL) {
+        printf(", \"buffer\": null, \"data\": %s", t->data ? "\"set\"" : "null");
+    } else {
+        const void * base = ggml_backend_buffer_get_base(t->buffer);
+        printf(", \"buffer\": \"%s\", \"offset\": %td", base == base_w ? "weights" : base == base_c ? "compute" : "other", (const char *) t->data - (const char *) base);
+    }
+    if (with_values && t->buffer) {
+        float v[16];
+        const size_t n = ggml_nbytes(t) / sizeof(float);
+        ggml_backend_tensor_get(t, v, 0, ggml_nbytes(t));
+        printf(", \"values\": [");
+        for (size_t i = 0; i < n; i++) printf("%s%.6g", i ? ", " : "", v[i]);
+        printf("]");
+    }
+    printf("}");
+}
+
+// the plain lines of "tensors" and of the second half of "graph"
+static void plain_tensor(const struct ggml_tensor * t, const void * base) {
+    char shape[32];
+    if (ggml_n_dims(t) == 1) snprintf(shape, sizeof(shape), "%lld", (long long) t->ne[0]);
+    else snprintf(shape, sizeof(shape), "%lld x %lld", (long long) t->ne[0], (long long) t->ne[1]);
+    plain("  %-3s %s  %-6s %3zu bytes   data: ", t->name, ggml_type_name(t->type), shape, ggml_nbytes(t));
+    if (t->data) plain("buffer + %td\n", (const char *) t->data - (const char *) base);
+    else plain("none\n");
+}
+static void plain_stage(const char * stage, struct ggml_cgraph * gf, struct ggml_tensor ** extra, int n_extra) {
+    if (is(part, "tensors") && is(stage, "weights_created")) {
+        plain("created: %d headers of %zu bytes each, in a context\n", n_extra, ggml_tensor_overhead());
+        for (int i = 0; i < n_extra; i++) plain_tensor(extra[i], NULL);
+    }
+    if (is(part, "tensors") && is(stage, "weights_placed")) {
+        ggml_backend_buffer_t b = extra[0]->buffer;
+        plain("placed: one buffer of %zu bytes (%s), alignment %zu\n",
+              ggml_backend_buffer_get_size(b), ggml_backend_buffer_name(b), ggml_backend_buffer_get_alignment(b));
+        for (int i = 0; i < n_extra; i++) plain_tensor(extra[i], base_w);
+    }
+    if (is(part, "graph") && is(stage, "graph_placed")) {
+        ggml_backend_buffer_t b = ggml_graph_node(gf, 0)->buffer;
+        plain("placed by the scheduler: a compute buffer of %zu bytes (%s)\n ", ggml_backend_buffer_get_size(b), ggml_backend_buffer_name(b));
+        // the given tensors that live in this buffer first (here: x), then the nodes in order
+        for (int i = 0; i < ggml_graph_n_nodes(gf); i++) {
+            for (int j = 0; j < GGML_MAX_SRC; j++) {
+                const struct ggml_tensor * s = ggml_graph_node(gf, i)->src[j];
+                if (s && s->op == GGML_OP_NONE && s->buffer == b) plain(" %s +%td  ", s->name, (const char *) s->data - (const char *) base_c);
+            }
+        }
+        for (int i = 0; i < ggml_graph_n_nodes(gf); i++) {
+            const struct ggml_tensor * t = ggml_graph_node(gf, i);
+            plain(" %s +%td  ", t->name, (const char *) t->data - (const char *) base_c);
+        }
+        plain("\n");
+    }
+}
+
+static void dump_stage(const char * stage, struct ggml_cgraph * gf, struct ggml_tensor ** extra, int n_extra, int last) {
+    if (part) plain_stage(stage, gf, extra, n_extra);
+    printf(" \"%s\": {\n", stage);
+    if (gf) {
+        printf("  \"n_nodes\": %d,\n  \"nodes\": [\n", ggml_graph_n_nodes(gf));
+        for (int i = 0; i < ggml_graph_n_nodes(gf); i++) {
+            dump_tensor(ggml_graph_node(gf, i), last);
+            printf("%s\n", i + 1 < ggml_graph_n_nodes(gf) ? "," : "");
+        }
+        printf("  ],\n  \"leafs\": [\n");
+        // the leafs are not reachable through the public interface: they are the inputs of the nodes that have no operation
+        struct ggml_tensor * seen[32];
+        int n_seen = 0;
+        for (int i = 0; i < ggml_graph_n_nodes(gf); i++) {
+            struct ggml_tensor * node = ggml_graph_node(gf, i);
+            for (int j = 0; j < GGML_MAX_SRC; j++) {
+                struct ggml_tensor * s = node->src[j];
+                if (!s || s->op != GGML_OP_NONE) continue;
+                int known = 0;
+                for (int k = 0; k < n_seen; k++) known |= seen[k] == s;
+                if (!known) seen[n_seen++] = s;
+            }
+        }
+        for (int i = 0; i < n_seen; i++) {
+            dump_tensor(seen[i], last);
+            printf("%s\n", i + 1 < n_seen ? "," : "");
+        }
+        printf("  ]\n");
+    } else {
+        printf("  \"tensors\": [\n");
+        for (int i = 0; i < n_extra; i++) {
+            dump_tensor(extra[i], base_w != NULL);
+            printf("%s\n", i + 1 < n_extra ? "," : "");
+        }
+        printf("  ]\n");
+    }
+    printf(" }%s\n", last ? "" : ",");
+}

@@ -1,0 +1,50 @@
+---
+// The atlas of llama.cpp: the viewing half of CodeAtlas (github.com/2Tricky4u/CodeAtlas), ported
+// to plain TypeScript and fed three static files instead of a server.
+//   src/scripts/atlas/layout.ts    positions and names, from the data alone
+//   src/scripts/atlas/graph.ts     the index: definitions, usages, shortest path
+//   src/scripts/atlas/surface.ts   an SVG that can be dragged and zoomed
+//   src/scripts/atlas/flows.ts     the flows of the overview, walked over measured edges
+//   src/scripts/atlas/explain.ts   the panel that explains whatever is selected
+//   src/scripts/atlas/atlas.ts     the views: overview, packages, modules by level, matrix, focus, path
+// The data is measured from the source with libclang by probes/atlas_extract.py and derived by
+// probes/atlas_build.py; the explanations were written from the source and checked by
+// probes/atlas_explain.py (explainers repository); see public/explainers/llama-cpp-atlas/.
+import '../../styles/atlas.css';
+
+interface Props {
+  /** full hash of the commit the data was measured at */
+  revision: string;
+  /** owner/name on GitHub */
+  repository: string;
+}
+
+const { revision, repository } = Astro.props;
+const base = '/explainers/llama-cpp-atlas';
+---
+
+<div
+  class="atlas atlas-wide"
+  data-atlas
+  data-views={`${base}/views.json`}
+  data-graph={`${base}/graph.json`}
+  data-explanations={`${base}/explanations.json`}
+  data-repo={`https://github.com/${repository}/blob/${revision}/`}
+>
+  <div class="atlas-tabs" role="tablist" aria-label="Views of the atlas"></div>
+  <div class="atlas-refused" hidden></div>
+  <div class="atlas-main">
+    <div class="atlas-body">
+      <p class="atlas-empty">loading the atlas…</p>
+    </div>
+    <aside class="atlas-explain" aria-label="What the selected part is" aria-live="polite"></aside>
+  </div>
+  <div class="atlas-module" hidden></div>
+  <noscript>
+    <p class="atlas-empty">The atlas is drawn by a script. With scripts off, the tables of the page it belongs to say the same things in less detail.</p>
+  </noscript>
+</div>
+
+<script>
+  import '../../scripts/atlas/atlas.ts';
+</script>

@@ -7,14 +7,16 @@ interface Props {
   /** what the section holds, as a short phrase: "the loop, in six calls" */
   title: string;
   id?: string;
+  /** the label in front of the title; a page that is all about llama.cpp says "in the source" */
+  tag?: string;
 }
 
-const { title, id } = Astro.props;
+const { title, id, tag = 'in llama.cpp' } = Astro.props;
 ---
 
 <details class="impl" id={id}>
   <summary>
-    <span class="impl-tag">in llama.cpp</span>
+    <span class="impl-tag">{tag}</span>
     <span class="impl-title">{title}</span>
     <span class="impl-hint" aria-hidden="true"></span>
   </summary>

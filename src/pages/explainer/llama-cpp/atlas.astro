@@ -1,0 +1,364 @@
+---
+// The atlas of llama.cpp: part 3 of "Inside llama.cpp". The page is a short manual around one
+// component (src/components/llamacpp/Atlas.astro). Every number in the text is read at build
+// time from the same file the atlas itself loads, so the text cannot drift from the data.
+// Not listed in src/data/writeups.ts: reached from the writeup.
+import ProseLayout from '../../../layouts/ProseLayout.astro';
+import Callout from '../../../components/Callout.astro';
+import InLlamaCpp from '../../../components/InLlamaCpp.astro';
+import Atlas from '../../../components/llamacpp/Atlas.astro';
+import { readFileSync } from 'node:fs';
+import views from '../../../../public/explainers/llama-cpp-atlas/views.json';
+import { COMMIT, COMMIT_DATE } from '../../../data/llamacpp/refs';
+
+// the written half: only its counts are needed here, so it is read, not imported as a type
+const written = JSON.parse(readFileSync('public/explainers/llama-cpp-atlas/explanations.json', 'utf8')) as {
+  counts: { modules: number; claims: number; definitions: number; dropped: number };
+  project: { sections: { claims: unknown[] }[]; flows: unknown[] };
+  packages: Record<string, { claims: unknown[] }>;
+};
+const projectClaims = written.project.sections.reduce((sum, section) => sum + section.claims.length, 0);
+const packageClaims = Object.values(written.packages).reduce((sum, entry) => sum + entry.claims.length, 0);
+
+const n = (x: number) => x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const c = views.counts;
+const receipt = views.receipt;
+const packages = views.views.find((v) => v.id === 'packages')!.nodes;
+const matrix = views.views.find((v) => v.id === 'matrix')!;
+const core = views.cycles.find((cycle) => cycle.members.includes('src/llama-context'))!;
+const drawn = views.views.filter((v) => v.kind === 'levelized-modules').length;
+const hubs = [...matrix.nodes].sort((a, b) => (b.fanIn ?? 0) - (a.fanIn ?? 0)).slice(0, 6);
+const archModules = (packages.find((p) => p.label === 'libllama/models') as { modules?: number }).modules ?? 0;
+const WRITEUP = '/explainer/llama-cpp/';
+
+const EXAMPLES: { href: string; ask: string; does: string }[] = [
+  { href: '#focus=llama_process', ask: 'What is around llama_process?', does: 'the one call every program repeats: what it calls, and the first of the functions that call it' },
+  { href: '#path=llama_process..ggml_backend_sched_graph_compute_async', ask: 'How does llama_process reach ggml?', does: 'four hops, the chain of level 5 of the writeup, found by the atlas instead of by reading' },
+  { href: '#package=libllama/memory', ask: 'What does a model keep between passes?', does: 'one package, explained: the interface, the default cache, and each of its variants in a sentence' },
+  { href: '#module=src/llama-context', ask: 'What is the context, and where do I start reading it?', does: 'one module, explained: what it does, how it is organised, what leans on it, each statement with the lines it rests on' },
+  { href: '#view=modules:server', ask: 'How is the server layered?', does: 'its modules by level; the few edges drawn are its cycles' },
+  { href: '#path=server_context_impl::update_slots..llama_process', ask: 'Where does the server call the model?', does: 'from its loop to the library, in two hops' },
+];
+---
+
+<ProseLayout
+  title="The llama.cpp atlas"
+  description="The source of llama.cpp as a map to explore: select a package, a module or a function and read what it is, with the lines each statement rests on. Measured with a compiler front end at one commit."
+  kicker="// explainer · llama.cpp · part 3"
+  meta={[`${n(c.symbols)} definitions`, `${n(c.edges)} measured edges`, `master ${COMMIT}`]}
+  backHref={WRITEUP}
+  backLabel="inside llama.cpp"
+  variant="writeup"
+>
+  <p>
+    <a href={WRITEUP}>Inside llama.cpp</a> follows one path through the program, and
+    <a href="/explainer/llama-cpp/ggml/">Inside ggml</a> goes down through the library under it.
+    This page is the rest. It holds {n(c.files)} source files of llama.cpp, the {n(c.symbols)} functions, types
+    and global variables they define, and the {n(c.edges)} places where one of those uses another,
+    as a map. A map of that size cannot be looked at. It can be explored: select a part, and the
+    panel beside the map says what that part is for, how it is organised, where to start reading
+    it and what leans on it. Then select the next one.
+  </p>
+  <p>
+    Two kinds of things are on this page, and they are kept apart. What is <strong>drawn</strong> was
+    measured: every box is a file or a definition that a compiler's front end found in the source,
+    and every line is a reference it resolved, at commit <span class="mono">{COMMIT}</span> ({COMMIT_DATE}),
+    the one the writeup uses. What is <strong>written</strong> was written from the source, for the project,
+    its {c.packages} packages and each of its {n(written.counts.modules)} modules, and every statement
+    carries the lines it rests on, one click away.
+  </p>
+
+  <h2 id="ask">Six questions to start with</h2>
+  <p>Each of these opens the atlas below at an answer.</p>
+  <div class="asks">
+    {
+      EXAMPLES.map((e) => (
+        <a class="ask" href={e.href}>
+          <span class="q">{e.ask}</span>
+          <span class="d">{e.does}</span>
+        </a>
+      ))
+    }
+  </div>
+
+  <Atlas revision={views.revision} repository={views.repositoryId} />
+
+  <h2 id="read">How to read it</h2>
+  <p>
+    The atlas has two halves. On the left, a view of the graph, chosen with the row of buttons at
+    the top. On the right, the explanation of whatever is selected. It opens on the overview, with
+    the project itself selected.
+  </p>
+  <div class="ways">
+    <div class="card">
+      <p class="card-title mono">the overview</p>
+      <p>
+        The whole project at once: its packages by level, the main flows through it as sequence
+        diagrams, an order to read it in, and three rankings (the modules most depended on, the
+        ones that depend on the most, the ones changed most often). Everything on it can be
+        selected.
+      </p>
+    </div>
+    <div class="card">
+      <p class="card-title mono">the explanation</p>
+      <p>
+        For a package or a module: a summary, then statements under five headings (what it does,
+        how it is organised, where to start reading, what leans on it, what will surprise you),
+        then the definitions to know by name. Each statement ends in small labels. One with a file
+        name and a line opens those lines on GitHub; the others select the definition, module or
+        package they name.
+      </p>
+    </div>
+    <div class="card">
+      <p class="card-title mono">packages, and modules by level</p>
+      <p>
+        Boxes in rows. A box sits one row above everything it depends on, so every dependency
+        points downward and need not be drawn. The lines that are drawn are the exceptions:
+        dependencies that point both ways. Boxes caught in such a loop are amber and sit on a
+        ring. A larger box has more others depending on it; a thicker outline was changed more
+        often in the last year.
+      </p>
+    </div>
+    <div class="card">
+      <p class="card-title mono">the matrix</p>
+      <p>
+        The same information for any number of modules. A filled cell says that the module of
+        its row depends on the module of its column. Rows are in level order, so a clean layering
+        fills only the lower triangle, and a cell above the diagonal is part of a loop.
+      </p>
+    </div>
+    <div class="card">
+      <p class="card-title mono">focus a symbol</p>
+      <p>
+        Name a function, a type or a module. The atlas shows it with everything one step away:
+        what it uses and what uses it. Click a neighbour to move there, and the explanation
+        follows. This is how to walk the code.
+      </p>
+    </div>
+    <div class="card">
+      <p class="card-title mono">how does A reach B</p>
+      <p>
+        Name two things. The atlas finds the shortest chain of calls and references from the
+        first to the second, or says that there is none.
+      </p>
+    </div>
+  </div>
+  <p>
+    A <strong>module</strong> here is a header and the source file of the same name, taken as one
+    thing: <span class="mono">llama-context.h</span> and <span class="mono">llama-context.cpp</span> are the
+    module <span class="mono">src/llama-context</span>. Selecting a module anywhere explains it. From its
+    explanation, <span class="mono">everything it defines, and who uses it</span> opens its page under the atlas:
+    each definition, most-used first, with the functions that use it and links to the exact lines
+    of the source on GitHub.
+  </p>
+
+  <h2 id="shows">What it shows about llama.cpp</h2>
+  <p>
+    The packages view gives the layering of level 0 of the writeup, this time measured:
+    {packages.filter((p) => p.level === 0).map((p) => p.label).join(' and ')} at the bottom, the library above them,
+    the helper libraries above it, the programs on top. It also shows what a drawing by hand
+    leaves out. Inside the library the layering stops: {core.size} of its modules, the context,
+    the model, the memory, the graph helpers and the others that level 2 to 6 of the writeup take
+    one by one, all depend on each other in a loop. They are one piece of software in
+    {core.size} files, and no order of reading them avoids looking ahead.
+  </p>
+  <p>
+    Of the {c.packages} packages, {drawn} are small and layered enough to be drawn as boxes. The other
+    {views.refused.length} are refused, each with the reason, and open as a matrix instead: a
+    drawing of the {n(archModules)} architecture files would be a picture of nothing.
+    The modules most others depend on are {hubs.slice(0, 5).map((h) => h.label).join(', ')}.
+  </p>
+
+  <InLlamaCpp id="made" tag="how it was made" title="what was measured, with what, and what is not in it">
+    <ul>
+      <li>
+        <strong>Measured with libclang.</strong> {receipt.translation_units} files were parsed as translation units by
+        the front end of {receipt.clang}, each with the project's own include paths. A definition is kept when
+        its own lines are in one of the indexed directories. An edge is kept when the front end resolved a
+        reference to a declaration: {n(views.edgeKinds.calls)} calls, {n(views.edgeKinds.reads)} reads (a definition names a
+        type, a global, or a function it does not call), {n(views.edgeKinds.extends)} extends (a class and its base),
+        {n(views.edgeKinds.implements)} implements (a method and the virtual method it overrides), and {n(c.includes)}
+        includes between modules.
+      </li>
+      <li>
+        <strong>What is indexed.</strong> The library (<span class="mono">src/</span>, <span class="mono">include/</span>),
+        the helper library, the server, the terminal programs, the multimodal library, ggml's core and its
+        processor backend (the generic code and the x86 files). The other backends, the tests, the examples other
+        than <span class="mono">simple</span> and third-party code are not.
+      </li>
+      <li>
+        <strong>What a front end cannot see.</strong> A call through a table of function pointers, which is how
+        ggml hands a graph to a backend and how the processor backend picks the routine for an operation. A call
+        that depends on a template parameter. Anything inside a macro's definition. A path that would need one
+        of these is reported as absent: that means "not in this graph", not "impossible".
+      </li>
+      <li>
+        <strong>Dependencies between modules</strong> are the edges between their definitions, counted, plus their
+        includes. One kind is left out: naming a type that is only declared, not defined, in what the file
+        includes ({n(c.byNameOnly)} such references). A file that holds a pointer to a context without including
+        the context needs its name and nothing else.
+      </li>
+      <li>
+        <strong>Levels and loops</strong> are computed from those dependencies and stored with the data: a module is
+        one level above everything it depends on; modules that depend on each other in a loop share a level.
+        There are {views.levels} levels and {views.cycles.length} loops; the largest has {views.cycles[0].size} modules.
+      </li>
+      <li>
+        <strong>Changes</strong> are the commits that touched a file in the year before the commit, from the
+        repository's own history.
+      </li>
+      <li>
+        <strong>The explanations were written by a language model, and checked by a script.</strong> For each
+        module, Claude was given what was measured about it (its level, who depends on it, its most-used
+        definitions) and the source at this commit, and asked to write only what it had read there. The rule
+        is CodeAtlas's: every statement carries a citation (lines of a file, a definition, a module or a package),
+        a script resolves every citation against the source and the graph, and a statement that fails is
+        deleted, not softened. Names between backticks must also occur in the source. Kept: {n(written.counts.claims)} statements
+        and {n(written.counts.definitions)} one-sentence definitions for the modules, {packageClaims} statements for the packages,
+        {projectClaims} for the project. Removed by the check: {written.counts.dropped}. One citation gave a line range two lines
+        past the end of its file; the range was corrected and the statement kept.
+      </li>
+      <li>
+        <strong>What that check does not prove.</strong> A citation that resolves shows where a statement
+        comes from, not that the statement is right. A sample of 20 statements was then re-read against the
+        lines they cite, and none was contradicted. That is a sample. Read a statement together with its lines
+        when it matters.
+      </li>
+      <li>
+        <strong>The flows</strong> of the overview have ends chosen by hand, {written.project.flows.length} pairs of them. The chain between
+        two ends is the shortest one over measured edges, found by the same script.
+      </li>
+      <li>
+        <strong>Honest about its gaps.</strong> {receipt.with_errors} of the {receipt.translation_units} units had errors
+        (headers that are not meant to be compiled alone, mostly); what could be read of them is in the graph.
+        {receipt.edges_ambiguous} references could have meant one of several programs' functions of the same name
+        and were dropped.
+      </li>
+    </ul>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>unit with errors</th><th>errors</th><th>the first one</th></tr></thead>
+        <tbody>
+          {receipt.units_with_errors.map((u) => <tr><td class="mono small">{u.file}</td><td class="mono">{u.errors}</td><td class="mono small">{u.first}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+    <p class="note mono">
+      The scripts are probes/atlas_extract.py and probes/atlas_build.py in the explainers repository; they are
+      deterministic: the same source gives the same two files. probes/atlas_explain.py prepares the facts for the
+      writing and checks what was written; the texts themselves are in probes/atlas-explain/.
+    </p>
+  </InLlamaCpp>
+
+  <Callout title="Where the viewer comes from" variant="amber">
+    <p>
+      The atlas is the viewing half of <a href="https://github.com/2Tricky4u/CodeAtlas">CodeAtlas</a>, rewritten in
+      plain TypeScript for this site: its overview, its cited account of a project and of each part, its level
+      layout, its matrix, its focus and path views, its module page and its rules (never the whole graph; refuse
+      a view rather than draw a hairball; only cycles are drawn in a layered view; no statement without a citation
+      that resolves). CodeAtlas reads Rust through a language server, serves the result from a database and has an
+      agent write an explanation when one is asked for. Here the graph is measured from C and C++ with libclang,
+      the explanations were written once for every part, and all of it is three static files.
+    </p>
+  </Callout>
+</ProseLayout>
+
+<style>
+  .asks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: var(--space-4) 0;
+  }
+
+  .ask {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--red);
+    border-radius: 8px;
+    background: var(--bg-1);
+    text-decoration: none !important;
+  }
+
+  .ask:hover,
+  .ask:focus-visible {
+    border-color: var(--red);
+  }
+
+  .ask .q {
+    color: var(--text);
+    font-weight: 600;
+    font-size: var(--text-sm);
+    line-height: 1.4;
+  }
+
+  .ask .d {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  .ways {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: var(--space-4) 0;
+  }
+
+  .card {
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--text-faint);
+    border-radius: 8px;
+    background: var(--bg-1);
+    padding: var(--space-3);
+  }
+
+  .card p {
+    font-size: var(--text-sm) !important;
+    line-height: 1.55 !important;
+    margin-bottom: var(--space-1) !important;
+  }
+
+  .card-title {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    margin-bottom: var(--space-4);
+  }
+
+  .table-wrap table {
+    width: 100%;
+    margin-bottom: 0;
+  }
+
+  .table-wrap th {
+    text-align: left;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    background: var(--bg-1);
+  }
+
+  .small {
+    font-size: var(--text-xs);
+  }
+
+  .note {
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+    line-height: 1.6 !important;
+  }
+
+  @media (max-width: 720px) {
+    .asks,
+    .ways {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

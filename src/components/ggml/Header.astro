@@ -1,0 +1,206 @@
+---
+// Level 1 of "Inside ggml": the tensor header, field by field, to scale.
+// The 336 bytes of struct ggml_tensor as one bar (offsets and sizes measured with offsetof in
+// probes/ggml_hello.c). Point at a field: what it is for, and what it held in the tensor `h` of
+// the small program at three moments.
+import '../../styles/gfig.css';
+import hello from '../../data/ggml/hello.json';
+
+const size = hello.tensor_size;
+const built = hello.graph_built.nodes.find((t) => t.name === 'h')!;
+const placed = hello.graph_placed.nodes.find((t) => t.name === 'h')!;
+const done = hello.computed.nodes.find((t) => t.name === 'h')!;
+
+type Group = 'what' | 'how' | 'where' | 'rest';
+const GROUPS: Record<Group, string> = {
+  what: 'what the tensor is',
+  how: 'how it is computed',
+  where: 'where its bytes are',
+  rest: 'the rest',
+};
+
+interface Field {
+  name: string;
+  group: Group;
+  decl: string;
+  says: string;
+  /** its value in h; when it changes, one entry per moment, written "moment|value" */
+  values: string[];
+}
+
+const FIELDS: Field[] = [
+  { name: 'type', group: 'what', decl: 'enum ggml_type', says: 'The kind of number: 32-bit floats here. For a quantised type it also fixes how many values share one block of bytes.', values: [built.type] },
+  { name: 'buffer', group: 'where', decl: 'struct ggml_backend_buffer *', says: 'Which buffer holds the bytes. Always empty when a header is created: it is set only when an allocator places the tensor, and it is how everything else finds out on which device the tensor lives.', values: ['created|none', 'placed|the compute buffer'] },
+  { name: 'ne', group: 'what', decl: 'int64_t [4]', says: 'The number of elements along each of four axes. A tensor always has four; the unused ones are 1. The first axis is the one that varies fastest in memory.', values: [`${built.ne.join(', ')}`] },
+  { name: 'nb', group: 'what', decl: 'size_t [4]', says: 'The step in bytes from one element to the next along each axis. Together with ne it says how to walk the bytes, and it is all a transposed or permuted view changes.', values: [`${built.nb.join(', ')}`] },
+  { name: 'op', group: 'how', decl: 'enum ggml_op', says: 'The operation that produces this tensor. NONE for a tensor that is given: a weight, an input. Having an operation is what makes a tensor a node of a graph.', values: [built.op] },
+  { name: 'op_params', group: 'how', decl: 'int32_t [16]', says: 'A few numbers the operation needs besides its inputs: the axes of a permute, the scale of a scaling, the window of a pooling. Unused by a matrix product.', values: ['unused'] },
+  { name: 'flags', group: 'how', decl: 'int32_t', says: 'Five bits: is an input of the graph, is an output, holds trainable parameters, is a loss, must be computed. Building the graph sets the last one; the allocator reads the first two, the scheduler the first.', values: ['created|0', `graph built|${built.flags}: must be computed`] },
+  { name: 'src', group: 'how', decl: 'struct ggml_tensor * [10]', says: 'The tensors this one is computed from, as pointers to their headers. This is the only place where the shape of a graph is stored: a graph is whatever can be reached by following src.', values: [built.src.join(', ')] },
+  { name: 'view_src', group: 'where', decl: 'struct ggml_tensor *', says: 'For a view: the tensor whose bytes it looks at. A view of a view points straight at the original, never at the view in between.', values: ['none: h is not a view'] },
+  { name: 'view_offs', group: 'where', decl: 'size_t', says: 'For a view: how many bytes into its source it starts.', values: ['0'] },
+  { name: 'data', group: 'where', decl: 'void *', says: 'The address of the first element. Empty until the tensor is placed; a view of a tensor that already has its bytes gets its address at once, from its source. A routine that computes with the tensor needs nothing else to find its numbers.', values: ['created|none', `placed|start of the buffer + ${placed.offset}`, `after the run|unchanged (${done.offset}): only the bytes it points at changed`] },
+  { name: 'name', group: 'rest', decl: 'char [64]', says: 'A label for people and for logs. A context or a graph can be searched for a tensor by its name. The allocators, the scheduler and the routines never read it: they go by address.', values: [`"${built.name}"`] },
+  { name: 'extra', group: 'rest', decl: 'void *', says: 'A pointer a backend may use for its own record about the tensor.', values: ['none'] },
+  { name: 'padding', group: 'rest', decl: 'char [8]', says: 'Eight unused bytes. The size of a header must be a multiple of 16, and the source checks it when it is compiled.', values: ['zeros'] },
+];
+const field = (name: string) => hello.fields.find((f) => f.name === name)!;
+---
+
+<figure class="gf hdr" data-picker data-default="data" aria-label="The fields of a tensor header, to scale">
+  <p class="legend">
+    {(Object.keys(GROUPS) as Group[]).map((g) => <span><i class={`g-${g}`} />{GROUPS[g]}</span>)}
+    <span>one header = {size} bytes</span>
+  </p>
+
+  <div class="bar" role="group" aria-label="The 336 bytes of a header">
+    {
+      FIELDS.map((f) => (
+        <button type="button" class={`seg g-${f.group}`} data-pick={f.name} style={`flex: ${field(f.name).size} 0 0`} aria-label={`${f.name}, ${field(f.name).size} bytes`}>
+          <span>{field(f.name).size >= 32 ? f.name : ''}</span>
+        </button>
+      ))
+    }
+  </div>
+  <p class="ruler mono"><span>byte 0</span><span>{size / 2}</span><span>{size}</span></p>
+
+  <div class="chips">
+    {
+      FIELDS.map((f) => (
+        <button type="button" class={`chipb g-${f.group}`} data-pick={f.name}>
+          {f.name}
+          <span class="sz">{field(f.name).size}</span>
+        </button>
+      ))
+    }
+  </div>
+
+  <div class="detail" aria-live="polite">
+    {
+      FIELDS.map((f) => (
+        <div data-detail={f.name} hidden={f.name !== 'data'}>
+          <p>
+            <span class="name">{f.name}</span>
+            <span class="facts">
+              {' '}
+              {f.decl} · bytes {field(f.name).offset} to {field(f.name).offset + field(f.name).size - 1} · {GROUPS[f.group]}
+            </span>
+          </p>
+          <p>{f.says}</p>
+          <p class="vals mono">
+            <span class="k">in h:</span>
+            {f.values.map((v) => (v.includes('|') ? <span class="v"><span class="w">{v.split('|')[0]}</span> {v.split('|')[1]}</span> : <span class="v">{v}</span>))}
+          </p>
+        </div>
+      ))
+    }
+  </div>
+  <figcaption><slot /></figcaption>
+</figure>
+
+<script>
+  import '../../scripts/picker.ts';
+</script>
+
+<style>
+  .bar {
+    display: flex;
+    gap: 1px;
+    height: 2.6rem;
+  }
+
+  .seg,
+  .chipb {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--bg-0);
+    border: 1px solid transparent;
+    border-radius: 3px;
+    cursor: pointer;
+    padding: 0;
+    min-width: 3px;
+    overflow: hidden;
+  }
+
+  .seg span {
+    font-weight: 600;
+  }
+
+  .g-what {
+    background: var(--gf-data);
+  }
+
+  .g-how {
+    background: var(--gf-weight);
+  }
+
+  .g-where {
+    background: var(--gf-cache);
+  }
+
+  .g-rest {
+    background: var(--bg-2);
+    color: var(--text-faint);
+    border-color: var(--border);
+  }
+
+  .hdr .legend i.g-what {
+    background: var(--gf-data);
+  }
+
+  .hdr .legend i.g-how {
+    background: var(--gf-weight);
+  }
+
+  .hdr .legend i.g-where {
+    background: var(--gf-cache);
+  }
+
+  .seg.on,
+  .chipb.on {
+    border-color: var(--red);
+    outline: 2px solid var(--red);
+  }
+
+  .ruler {
+    display: flex;
+    justify-content: space-between;
+    margin: 0.2rem 0 var(--space-3) !important;
+    font-size: 0.66rem !important;
+    color: var(--text-faint);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .chipb {
+    padding: 0.15rem 0.5rem;
+  }
+
+  .chipb .sz {
+    opacity: 0.65;
+    margin-left: 0.3rem;
+  }
+
+  .vals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem var(--space-3);
+    font-size: var(--text-xs) !important;
+  }
+
+  .vals .k {
+    color: var(--text-faint);
+  }
+
+  .vals .v {
+    color: var(--text);
+  }
+
+  .vals .w {
+    color: var(--amber);
+  }
+</style>

@@ -1,0 +1,2288 @@
+---
+// "Inside llama.cpp": how the program that runs a language model is put together.
+// Part 1 (this file so far): llama.cpp from the top down, followed through one real run.
+// Part 2 (./ggml.astro): ggml, the tensor library underneath. Part 3 (./atlas.astro): an atlas of
+// the source, down to files and functions.
+//
+// Everything specific was read from upstream master 94f3af3d0 (2026-11-22):
+//   - names and file:line locations are in src/data/llamacpp/refs.ts and are checked against a
+//     checkout by ~/projects/personal/explainers/probes/check_refs.py;
+//   - sizes are line counts of that tree (src/data/llamacpp/parts.ts);
+//   - the run is examples/simple on stories260K.gguf, traced by probes/run_trace.cpp
+//     (run-stories260k.json) with its own log (run-log.txt); the file layout is read by
+//     probes/gguf_layout.py (gguf-stories260k.json).
+// Not listed in src/data/writeups.ts yet: the page is not announced until asked.
+import ProseLayout from '../../../layouts/ProseLayout.astro';
+import Callout from '../../../components/Callout.astro';
+import InLlamaCpp from '../../../components/InLlamaCpp.astro';
+import Where from '../../../components/llamacpp/Where.astro';
+import RepoMap from '../../../components/llamacpp/RepoMap.astro';
+import RunPipeline from '../../../components/llamacpp/RunPipeline.astro';
+import GgufFile from '../../../components/llamacpp/GgufFile.astro';
+import ProcessCall from '../../../components/llamacpp/ProcessCall.astro';
+import { PARTS, ROWS } from '../../../data/llamacpp/parts';
+import { REFS, at, COMMIT, COMMIT_DATE } from '../../../data/llamacpp/refs';
+import run from '../../../data/llamacpp/run-stories260k.json';
+import gguf from '../../../data/llamacpp/gguf-stories260k.json';
+import runLog from '../../../data/llamacpp/run-log.txt?raw';
+import atlas from '../../../../public/explainers/llama-cpp-atlas/views.json';
+
+const n = (x: number) => Math.round(x).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const ms = (x: number) => (x < 0.1 ? x.toFixed(2) : x.toFixed(1));
+const TOKEN_TO_LOGIT = '/explainer/llms/test/';
+
+// -- level 0: where the code is -----------------------------------------------------------------
+const rowLines = (row: string) => PARTS.filter((p) => p.row === row && p.id !== 'ui').reduce((a, p) => a + p.lines, 0);
+const SIZES = ROWS.map((r) => ({ name: r.name, lines: rowLines(r.id) }));
+const sizeMax = Math.max(...SIZES.map((s) => s.lines));
+const sizeAll = SIZES.reduce((a, s) => a + s.lines, 0);
+const backends = SIZES.find((s) => s.name === 'backends')!.lines;
+const libLines = SIZES.find((s) => s.name === 'libllama')!.lines;
+const archLines = PARTS.find((p) => p.id === 'lib-models')!.lines;
+
+// -- level 1: the run, to scale -----------------------------------------------------------------
+const first = run.calls[0];
+const later = run.calls.slice(1);
+const perToken = later.reduce((a, c) => a + c.ms_process, 0) / later.length;
+const TIMELINE = [
+  { name: 'find the devices', ms: run.ms.backend_init, tone: 'once' },
+  { name: 'load the model', ms: run.ms.load, tone: 'model' },
+  { name: 'create the context', ms: run.ms.context, tone: 'ctx' },
+  { name: `first pass, ${first.n_tokens} tokens`, ms: first.ms_process, tone: 'tok' },
+  ...later.map((c, i) => ({ name: `pass ${i + 2}`, ms: c.ms_process, tone: 'tok' })),
+];
+const timelineAll = TIMELINE.reduce((a, t) => a + t.ms, 0);
+const printed = run.calls.map((c) => c.piece).join('');
+
+// -- level 2: who exists when (the steps are those of the run figure) -----------------------------
+const LIFE = [
+  { name: 'llama_model', from: 3, tone: 'amber' },
+  { name: 'llama_context', from: 5, tone: 'blue' },
+  { name: 'llama_sampler', from: 6, tone: 'plain' },
+  { name: 'llama_batch_ext', from: 7, tone: 'plain' },
+];
+const HEADER_SECTIONS = [
+  ['61 to 484', 'the types', 'the handles, the enumerations, llama_model_params, llama_context_params'],
+  ['489 to 560', 'creating and freeing', 'llama_backend_init, llama_model_load_from_file, llama_init_from_model, llama_free'],
+  ['562 to 685', 'questions to a model or a context', 'llama_n_ctx, llama_model_get_vocab, llama_model_meta_val_str, llama_model_quantize'],
+  ['703 to 765', 'adapters', 'llama_adapter_lora_init, llama_set_adapters_lora'],
+  ['767 to 839', 'memory', 'llama_memory_clear, llama_memory_seq_rm, llama_memory_seq_cp'],
+  ['841 to 948', 'saving and restoring state', 'llama_state_save_file, llama_state_seq_get_data'],
+  ['950 to 1008', 'the old way to run a batch', 'llama_decode, llama_encode, llama_batch_init: all five marked deprecated'],
+  ['1010 to 1170', 'batches, running, reading results', 'llama_batch_ext_init, llama_process, llama_get_logits_ith'],
+  ['1252 to 1340', 'vocabulary and tokenising', 'llama_vocab_is_eog, llama_tokenize, llama_token_to_piece'],
+  ['1342 to 1365', 'chat formats', 'llama_chat_apply_template'],
+  ['1367 to 1669', 'sampling', 'llama_sampler_chain_init, llama_sampler_init_top_k, llama_sampler_sample'],
+  ['1694 to 1727', 'timings', 'llama_perf_context_print'],
+];
+const SIMPLE_CALLS: [string, string, string, string | null][] = [
+  ['llama_backend_init', 'llama_backend_init@simple', 'llama_backend_init@h', 'llama_backend_init'],
+  ['llama_model_load_from_file', 'llama_model_load_from_file@simple', 'llama_model_load_from_file@h', 'llama_model_load_from_file'],
+  ['llama_tokenize', 'llama_tokenize@simple', 'llama_tokenize@h', 'llama_tokenize'],
+  ['llama_init_from_model', 'llama_init_from_model@simple', 'llama_init_from_model@h', 'llama_init_from_model'],
+  ['llama_sampler_chain_init', 'llama_sampler_chain_init@simple', 'llama_sampler_chain_init@h', 'llama_sampler_chain_init'],
+  ['llama_batch_ext_init', 'llama_batch_ext_init@simple', 'llama_batch_ext_init@h', null],
+  ['llama_process', 'llama_process@simple', 'llama_process@h', 'llama_process'],
+  ['llama_sampler_sample', 'llama_sampler_sample@simple', 'llama_sampler_sample@h', 'llama_sampler_sample'],
+  ['llama_token_to_piece', 'llama_token_to_piece@simple', 'llama_token_to_piece@h', 'llama_token_to_piece'],
+];
+
+// -- level 3: loading ---------------------------------------------------------------------------
+const log = (re: RegExp) => runLog.split('\n').filter((l) => re.test(l));
+const head = gguf.sections.find((s) => s.id === 'data')!.from;
+const exampleTensor = gguf.tensors.find((t) => t.name === 'blk.0.attn_q.weight')!;
+const LOAD_STEPS = [
+  {
+    name: 'read the description',
+    text: 'The file is opened and ggml parses its head: the header, the key/value pairs, the tensor records. No weight is read. The loader notes, for each tensor name, at which byte of the file its numbers start.',
+    log: log(/loaded meta data|file size/),
+  },
+  {
+    name: 'choose the architecture',
+    text: 'One key, general.architecture, names the kind of model. The library creates the object of the class written for that kind. From here on, that class answers every question that depends on the architecture.',
+    log: log(/print_info: arch/),
+  },
+  {
+    name: 'read the settings',
+    text: 'First the settings every model has (the context length, the width, the number of blocks and heads), then the ones only this architecture has. They are the keys of the file whose name starts with the architecture’s.',
+    log: log(/^print_info: (n_ctx_train|n_embd |n_layer |n_head |n_ff)/),
+  },
+  {
+    name: 'build the tokeniser',
+    text: 'The list of tokens is read and the tokeniser named by tokenizer.ggml.model is built. A program that only wants to cut text can stop here: the option is called vocab_only.',
+    log: log(/vocab type|n_vocab|BOS token/),
+  },
+  {
+    name: 'give every layer a device',
+    text: 'Each block, and the output, is assigned to a device: the processor, or a graphics card when there is one and the program asked for layers to be put there. This run has only the processor.',
+    log: log(/layer   [045] assigned/),
+  },
+  {
+    name: 'create the tensors and bind their bytes',
+    text: 'The architecture names the tensors it expects; each is checked against the file’s record. The file is then mapped into memory and every tensor is pointed at its bytes inside the mapping. For a device with its own memory the bytes are copied there instead.',
+    log: log(/load_mode|CPU_Mapped/),
+  },
+];
+const LOAD_CHAIN: [string, string, string][] = [
+  ['llama_model_load_from_file', 'llama_model_load_from_file', 'the public entry: wraps the path and calls the next'],
+  ['llama_model_load_from_file_impl', 'llama_model_load_from_file_impl', 'checks the arguments, installs the progress dots if the program gave no callback'],
+  ['llama_model_load', 'llama_model_load', 'the conductor: everything below happens inside it, in this order'],
+  ['llama_model_loader::llama_model_loader', 'llama_model_loader::llama_model_loader', 'opens the file, has ggml parse the description only, records name → file and offset; also handles a model split over several files'],
+  ['gguf_init_from_reader', 'gguf_init_from_reader', 'ggml’s parser of the format: the four letters, the version, the two counts, the pairs, the records'],
+  ['llama_model_create → llama_model_mapping', 'llama_model_mapping', 'a switch from the architecture to the class written for it'],
+  ['llama_prepare_model_devices', 'llama_prepare_model_devices', 'the list of devices to use: those the program asked for, else the graphics cards found'],
+  ['llama_model_base::load_hparams', 'llama_model_base::load_hparams', 'the settings every model has, then load_arch_hparams for this architecture’s own'],
+  ['llama_model_base::load_vocab', 'llama_model_base::load_vocab', 'the tokens and the tokeniser (llama_vocab::impl::load)'],
+  ['llama_model_base::load_tensors', 'llama_model_base::load_tensors', 'a device for each layer, then load_arch_tensors names the tensors'],
+  ['llama_model_loader::create_tensor', 'llama_model_loader::create_tensor', 'one tensor: its shape checked against the file, the kind of buffer chosen'],
+  ['llama_model_loader::done_getting_tensors', 'llama_model_loader::done_getting_tensors', 'fails if the number of tensors asked for is not the number in the file'],
+  ['llama_model_loader::init_mappings', 'llama_model_loader::init_mappings', 'maps each file into memory'],
+  ['llama_model_loader::load_all_data', 'llama_model_loader::load_all_data', 'gives every tensor its bytes: a pointer into the mapping, or a copy into device memory'],
+];
+
+// -- level 4: what the context holds, to scale --------------------------------------------------
+const MIB = 1024 * 1024;
+const HOLD = [
+  { name: 'the weights (the file, mapped)', mib: (gguf.file_bytes - head) / MIB, by: 'the model', said: log(/CPU_Mapped/)[0] },
+  { name: 'the KV cache', mib: (256 * 5 * 2 * 32 * 2) / MIB, by: 'the context', said: log(/llama_kv_cache: size/)[0] },
+  { name: 'scratch space for one pass', mib: 0.0198, by: 'the context', said: log(/^~llama_context/)[0] },
+  { name: 'one row of scores', mib: (run.n_vocab * 4) / MIB, by: 'the context', said: log(/output buffer/)[0] },
+];
+const holdMax = Math.max(...HOLD.map((h) => h.mib));
+const MEMORIES: [string, string, string][] = [
+  ['llama_kv_cache', 'llama-kv-cache.h', 'the default: keys and values of every token, per block'],
+  ['llama_kv_cache_iswa', 'llama-kv-cache-iswa.h', 'two caches: one for the blocks that read everything, one for those that read only a recent window'],
+  ['llama_kv_cache_dsa, _dsa_iswa, _msa, _dsv4', 'llama-kv-cache-*.h', 'caches with extra tensors for models that pick which rows to read (an index beside the keys), or that keep compressed blocks'],
+  ['llama_memory_recurrent', 'llama-memory-recurrent.h', 'a state of fixed size per text, for Mamba and RWKV'],
+  ['llama_memory_hybrid, _hybrid_iswa, _hybrid_idx', 'llama-memory-hybrid*.h', 'both at once, for models whose blocks are partly attention and partly recurrent'],
+];
+
+// -- level 5: one call --------------------------------------------------------------------------
+const PROCESS_CHAIN: [string, string, string][] = [
+  ['llama_process', 'llama_process', 'a switch on the type: encode or decode'],
+  ['llama_context::decode', 'llama_context::decode', 'the conductor of one call'],
+  ['llama_batch_allocr::init', 'llama_batch_allocr::init', 'checks the batch and puts it in flat arrays'],
+  ['llama_kv_cache::init_batch', 'llama_kv_cache::init_batch', 'cuts the batch into micro-batches and checks that all of them fit'],
+  ['split_simple, split_equal, split_seq', 'llama_batch_allocr::split_simple', 'the three ways to cut: in order; equal shares of each text; one text at a time'],
+  ['llama_kv_cache::prepare → find_slot', 'llama_kv_cache::find_slot', 'finds cells for each micro-batch, as a rehearsal: the table of cells is restored'],
+  ['llama_context::output_reserve', 'llama_context::output_reserve', 'makes the output buffer large enough'],
+  ['llama_context::process_ubatch', 'llama_context::process_ubatch', 'one micro-batch: the next six lines'],
+  ['llama_kv_cache::apply_ubatch', 'llama_kv_cache::apply_ubatch', 'claims the cells for real'],
+  ['llm_graph_result::can_reuse', 'llm_graph_result::can_reuse', 'same shape as the previous call? then skip the next line'],
+  ['llama_model::build_graph', 'llama_model::build_graph', 'the architecture lists its operations'],
+  ['llm_graph_result::set_inputs', 'llm_graph_result::set_inputs', 'fills the holes of the graph with this call’s data'],
+  ['llama_context::graph_compute', 'llama_context::graph_compute', 'hands the graph to ggml’s scheduler'],
+  ['llama_context::synchronize', 'llama_context::synchronize', 'waits for a pass that is still running; called by every function that reads a result'],
+  ['llama_get_logits_ith', 'llama_get_logits_ith', 'one row of scores; -1 is the last one asked for'],
+];
+const CODES: [string, string][] = [
+  ['0', 'done'],
+  ['1', 'no room in the memory for this batch; nothing was changed. Send a smaller batch or make room'],
+  ['2', 'stopped by the program’s own abort callback; the micro-batches already computed stay in the memory'],
+  ['-1', 'the batch itself is wrong (an unknown token, positions that do not follow)'],
+  ['below -1', 'a failure while computing; the micro-batches already computed stay in the memory'],
+];
+
+// -- level 6: the builder of one architecture ---------------------------------------------------
+const BUILDER: { lines: string; call: string; says: string; loop?: boolean }[] = [
+  { lines: '108', call: 'build_inp_embd', says: 'ids → one vector per token' },
+  { lines: '111', call: 'build_inp_pos', says: 'the positions, as an input' },
+  { lines: '119', call: 'build_attn_inp_kv', says: 'the cache rows and the mask, as inputs' },
+  { lines: '132', call: 'build_norm', says: 'normalise', loop: true },
+  { lines: '140', call: 'build_qkv', says: 'queries, keys, values', loop: true },
+  { lines: '143, 144', call: 'build_rope', says: 'turn queries and keys by their position', loop: true },
+  { lines: '157', call: 'build_attn', says: 'write to the cache, read, mix, project', loop: true },
+  { lines: '166', call: 'ggml_add', says: 'add to the stream', loop: true },
+  { lines: '172', call: 'build_norm', says: 'normalise', loop: true },
+  { lines: '177', call: 'build_ffn', says: 'feed-forward', loop: true },
+  { lines: '204', call: 'ggml_add', says: 'add to the stream', loop: true },
+  { lines: '215', call: 'build_norm', says: 'the last normalisation' },
+  { lines: '224', call: 'build_lora_mm', says: 'the output matrix: one score per token of the vocabulary' },
+];
+const BRICKS: [string, string, string][] = [
+  ['build_inp_embd', 'llm_graph_context::build_inp_embd', 'the input: token ids looked up in the embedding table, or vectors given directly'],
+  ['build_norm', 'llm_graph_context::build_norm', 'a normalisation of the three kinds in use, with its gains'],
+  ['build_qkv', 'llm_graph_context::build_qkv', 'the three projections of attention, cut into heads'],
+  ['build_rope', 'llm_graph_context::build_rope', 'rotary positions for one block'],
+  ['build_attn', 'llm_graph_context::build_attn', 'attention for one kind of memory: stores keys and values, fetches them, calls build_attn_mha'],
+  ['build_attn_mha', 'llm_graph_context::build_attn_mha', 'the attention operation itself, shared by every variant'],
+  ['build_ffn', 'llm_graph_context::build_ffn', 'the feed-forward part, in every wiring and with every gate'],
+  ['build_moe_ffn', 'llm_graph_context::build_moe_ffn', 'the feed-forward part with experts and a router'],
+  ['build_lora_mm', 'llm_graph_context::build_lora_mm', 'a matrix product, plus the corrections of any adapter that is switched on'],
+  ['build_pooling', 'llm_graph_context::build_pooling', 'for embedding models: one vector per text'],
+  ['build_logits', 'llm_graph_context::build_logits', 'adds the output head to the graph, unless only a pooled vector is wanted'],
+];
+
+// -- level 7 ------------------------------------------------------------------------------------
+const SAMPLERS = [
+  'greedy', 'dist', 'top_k', 'top_p', 'min_p', 'typical', 'temp', 'temp_ext', 'xtc', 'top_n_sigma', 'mirostat',
+  'mirostat_v2', 'grammar', 'grammar_lazy_patterns', 'penalties', 'dry', 'adaptive_p', 'logit_bias', 'infill',
+];
+const topMax = Math.max(...run.calls.slice(0, 3).flatMap((c) => c.top.map((t) => t.logit)));
+const VOCABS: [string, string][] = [
+  ['SPM', 'the LLaMA tokeniser: byte-level BPE with byte fallback'],
+  ['BPE', 'the GPT-2 tokeniser: byte-level BPE'],
+  ['WPM', 'the BERT tokeniser: WordPiece'],
+  ['UGM', 'the T5 tokeniser: Unigram'],
+  ['RWKV', 'the RWKV tokeniser: greedy'],
+  ['PLAMO2, PLAMO3', 'the PLaMo tokenisers'],
+  ['NONE, TEST', 'no vocabulary; a dummy one for tests'],
+];
+
+// -- level 8 ------------------------------------------------------------------------------------
+const SERVER_REFS: [string, string, string][] = [
+  ['server_register_routes', 'server_register_routes', 'the list of routes'],
+  ['post_chat_completions', 'post_chat_completions', 'the handler of /v1/chat/completions'],
+  ['oaicompat_chat_params_parse', 'oaicompat_chat_params_parse', 'reads the request and applies the chat template'],
+  ['handle_completions_impl', 'handle_completions_impl', 'tokenises and makes the task'],
+  ['server_response_reader::post_tasks', 'server_response_reader::post_tasks', 'puts the task on the queue'],
+  ['server_queue::start_loop', 'server_queue::start_loop', 'the one loop'],
+  ['process_single_task', 'process_single_task', 'takes a task off the queue and picks a slot'],
+  ['update_slots', 'update_slots', 'one turn: pre_decode, decode, post_decode'],
+  ['pre_decode', 'pre_decode', 'fills the shared batch from every slot'],
+  ['llama_process', 'llama_process@server', 'the one call into the library'],
+  ['post_decode', 'post_decode', 'samples one token per slot and sends it'],
+  ['send_partial_response', 'send_partial_response', 'a piece of text goes to the result queue'],
+];
+const TOOLS: [string, string][] = [
+  ['llama-quantize', 'rewrites a model file with fewer bits per weight'],
+  ['llama-bench, llama-batched-bench', 'measure speed'],
+  ['llama-perplexity', 'measures how well a model predicts a text'],
+  ['llama-imatrix', 'measures which weights matter most, to guide quantising'],
+  ['llama-gguf-split', 'cuts a model file in parts and joins them'],
+  ['llama-tokenize', 'prints the tokens of a text'],
+  ['llama-fit-params', 'computes which settings make a model fit in the memory of this machine'],
+  ['llama-export-lora, llama-cvector-generator', 'merge an adapter into a model; make a control vector'],
+  ['llama-mtmd-cli, llama-tts', 'images and audio from the terminal'],
+  ['ggml-rpc-server', 'offers this machine’s devices to a llama.cpp on another machine'],
+];
+
+// -- level 9: what libllama asks of ggml (function calls in src/, grouped by their name) ----------
+const ASKS = [
+  { name: 'add an operation to a graph', fns: 123, calls: 4698, eg: 'ggml_add, ggml_mul_mat, ggml_get_rows, ggml_reshape_3d' },
+  { name: 'make or question a tensor', fns: 40, calls: 1306, eg: 'ggml_new_tensor_2d, ggml_set_name, ggml_nbytes, ggml_row_size' },
+  { name: 'buffers and their bytes', fns: 30, calls: 295, eg: 'ggml_backend_alloc_ctx_tensors_from_buft, ggml_backend_tensor_set' },
+  { name: 'the graph object', fns: 10, calls: 248, eg: 'ggml_new_graph_custom, ggml_build_forward_expand' },
+  { name: 'devices and backends', fns: 40, calls: 190, eg: 'ggml_backend_dev_by_type, ggml_backend_dev_get_props' },
+  { name: 'the file format', fns: 45, calls: 183, eg: 'gguf_init_from_file, gguf_find_key, gguf_get_arr_n' },
+  { name: 'time, logging, quantising', fns: 12, calls: 53, eg: 'ggml_time_us, ggml_quantize_chunk' },
+  { name: 'the scheduler', fns: 17, calls: 37, eg: 'ggml_backend_sched_new, _reserve, _alloc_graph, _graph_compute_async' },
+];
+const asksMax = Math.max(...ASKS.map((a) => a.calls));
+const asksAll = ASKS.reduce((a, x) => a + x.calls, 0);
+const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
+---
+
+<ProseLayout
+  title="Inside llama.cpp"
+  description="How the program that runs a language model is put together: the repository of llama.cpp from the top down, followed through one real run, with figures you can step through."
+  kicker="// explainer · llama.cpp"
+  meta={['part 1 of 3: llama.cpp, top down', `master ${COMMIT}`, 'one real run']}
+  backHref="/writeups/"
+  backLabel="writeups"
+  variant="writeup"
+>
+  <p>
+    <a href={TOKEN_TO_LOGIT}>Token to Logit</a> explained what a language model computes between a
+    text and the next token. This page is about the program that computes it. It takes one such
+    program, <strong>llama.cpp</strong>, and opens it from the top down: what is in its
+    repository, which part uses which, and what each part does while one real prompt is turned
+    into text.
+  </p>
+  <p>
+    The specifics come from two places. One is a real run: llama.cpp's own smallest example
+    program, a model of 1.2 megabytes called <span class="mono">stories260K</span>, and the prompt
+    <span class="mono">Once upon a time</span>. The other is the source itself, at one fixed commit
+    of the repository (<span class="mono">{COMMIT}</span>, {COMMIT_DATE}). Every number on the page
+    was either printed by that run or counted in that source.
+  </p>
+  <p>
+    The page has three parts. This first part stays inside llama.cpp and stops where it hands
+    the arithmetic to the library underneath, <strong>ggml</strong>.
+    <a href="/explainer/llama-cpp/ggml/">Part 2</a> opens ggml the same way. Part 3 is <a href="/explainer/llama-cpp/atlas/">an atlas</a>: the map of level 0
+    measured from the source, down to files and functions, to explore rather than to read.
+    Names of functions and files are part of the subject here, so they appear in the text; their
+    exact places in the source, and the longer tables, are kept in closed sections marked
+    <span class="src mono">in the source</span>. The page reads from start to end without
+    opening any of them.
+  </p>
+
+  <nav class="toc mono" aria-label="Contents">
+    <a class="lvl" href="#level-0">0 · The repository on one map</a>
+    <a href="#map">the map</a>
+    <a href="#size">where the code is</a>
+    <a href="#build">what the build says</a>
+    <a class="impl" href="#source-0">in the source</a>
+    <a class="lvl" href="#level-1">1 · One run, start to finish</a>
+    <a href="#run">twelve steps</a>
+    <a href="#timeline">the run to scale</a>
+    <a href="#rhythms">four rhythms</a>
+    <a class="impl" href="#source-1">in the source</a>
+    <a class="lvl" href="#level-2">2 · Four objects</a>
+    <a href="#objects">what each holds</a>
+    <a href="#lifetimes">who exists when</a>
+    <a class="impl" href="#source-2">in the source</a>
+    <a class="lvl" href="#level-3">3 · From a file to a model in memory</a>
+    <a href="#gguf">the file</a>
+    <a href="#load">six steps</a>
+    <a href="#mmap">mapped, not copied</a>
+    <a href="#convert">where files come from</a>
+    <a class="impl" href="#source-3">in the source</a>
+    <a class="lvl" href="#level-4">4 · The context</a>
+    <a href="#context">built once</a>
+    <a href="#holds">what it holds</a>
+    <a href="#reserve">measured in advance</a>
+    <a class="impl" href="#source-4">in the source</a>
+    <a class="lvl" href="#level-5">5 · One call of llama_process</a>
+    <a href="#process">eleven steps</a>
+    <a href="#reuse">the second call</a>
+    <a class="impl" href="#source-5">in the source</a>
+    <a class="lvl" href="#level-6">6 · The graph layer</a>
+    <a href="#arch">one class per architecture</a>
+    <a href="#builder">a builder, line by line</a>
+    <a class="impl" href="#source-6">in the source</a>
+    <a class="lvl" href="#level-7">7 · From scores to text</a>
+    <a href="#sample">the choice</a>
+    <a href="#chain">a chain</a>
+    <a href="#chat">chat formats</a>
+    <a class="impl" href="#source-7">in the source</a>
+    <a class="lvl" href="#level-8">8 · Around the library</a>
+    <a href="#common">the helper library</a>
+    <a href="#server">the server</a>
+    <a href="#tools">the other programs</a>
+    <a class="impl" href="#source-8">in the source</a>
+    <a class="lvl" href="#level-9">9 · Where ggml begins</a>
+    <a href="#boundary">what is asked of it</a>
+    <a href="#next">next</a>
+  </nav>
+
+  <Callout title="How to read the figures" variant="blue">
+    <p>
+      Four figures can be stepped through or pointed at: they say so under their title. In all
+      of them red marks the thing at work or the thing you point at, blue is data drawn to
+      scale, and amber is a name or a value that travels. Bars inside one figure share one
+      scale unless the figure says otherwise.
+    </p>
+  </Callout>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-0">level 0</p>
+  <h2>The repository on one map</h2>
+  <p class="question">What is in the repository, and which part uses which?</p>
+  <Where at="all">
+    <p>This level is the whole repository at once, with no part opened. Every later level opens one row of this picture.</p>
+  </Where>
+
+  <h3 id="map">The map</h3>
+  <p>
+    llama.cpp is not one program. It is one library, <strong>libllama</strong>, with programs
+    above it and a second library, <strong>ggml</strong>, below it. The map has five rows, and
+    it reads in one direction: a part uses parts of its own row or of the rows below, and
+    never one above.
+  </p>
+  <RepoMap>
+    Point at a part, or tab to it, to see what it is. The parts it uses get a blue edge, the parts that use it an amber one.
+    Sizes are lines of source at commit {COMMIT}.
+  </RepoMap>
+  <p class="to-atlas">
+    This map was drawn by reading. <a href="/explainer/llama-cpp/atlas/">The atlas</a> is the same map
+    measured: {n(atlas.counts.symbols)} definitions and the {n(atlas.counts.edges)} references between them, to search and to walk.
+  </p>
+  <p>Three things on this map are worth keeping for the rest of the page.</p>
+  <ul>
+    <li>
+      <strong>One door.</strong> Every program reaches the model through a single file of about
+      1 800 lines, <code>include/llama.h</code>. What is behind it can change, and does, without
+      the programs changing.
+    </li>
+    <li>
+      <strong>libllama does no arithmetic.</strong> It knows what a model is: its file, its
+      vocabulary, its memory, the order of its operations. The operations themselves, and the
+      memory they run in, belong to ggml.
+    </li>
+    <li>
+      <strong>The same operations exist many times.</strong> Under ggml there is one backend
+      per kind of hardware, and each holds its own version of every operation.
+    </li>
+  </ul>
+
+  <h3 id="size">Where the code is</h3>
+  <p>
+    The third point is visible in the sizes. Counted in lines of C and C++, with the shader and
+    kernel files of the backends, the five rows of the map hold {n(sizeAll)} lines.
+  </p>
+  <figure class="fig">
+    <div class="bars mono">
+      {
+        SIZES.map((s) => (
+          <p>
+            <span class="name">{s.name}</span>
+            <span class="track"><span class="bar" style={`width: ${((s.lines / sizeMax) * 100).toFixed(1)}%`} /></span>
+            <span class="val">{n(s.lines)}</span>
+          </p>
+        ))
+      }
+    </div>
+    <figcaption class="mono">
+      Lines of source per row of the map, one scale. The web app (135 843 lines of TypeScript and Svelte) and the
+      Python that makes model files (53 566) are left out, as is third-party code.
+    </figcaption>
+  </figure>
+  <p>
+    The backends are {Math.round((backends / sizeAll) * 100)} % of it. The library that knows
+    what a language model is, libllama, is {n(libLines)} lines, and {n(archLines)} of those are
+    the files that describe one architecture each. So most of the repository is the same
+    arithmetic written again for another processor, and most of the library is the same pass
+    written again for another model. What is left, the part every run goes through, is small
+    enough to follow in one page.
+  </p>
+
+  <h3 id="build">What the build says</h3>
+  <p>
+    The rows are not a way of drawing: they are how the repository is compiled. The example
+    program of this page is built from one source file and one library, <span class="mono">llama</span>.
+    That library is linked to <span class="mono">ggml</span>, and ggml to the backends that were
+    switched on when it was built. The larger programs add the helper library,
+    <span class="mono">llama-common</span>, in between. Each tool is compiled as a library with a
+    main function of five lines, so that a single program named <span class="mono">llama</span>
+    can offer them all as subcommands: <span class="mono">llama serve</span>,
+    <span class="mono">llama cli</span>, <span class="mono">llama download</span>.
+  </p>
+
+  <InLlamaCpp id="source-0" tag="in the source" title="the directories of the repository, and the libraries the build makes">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>directory</th><th>what it holds</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">include/</td><td>the public header <code>llama.h</code>, and <code>llama-cpp.h</code>: 35 lines that wrap its handles for C++</td></tr>
+          <tr><td class="mono">src/</td><td>libllama: 67 files, and <code>src/models/</code> with one file per architecture (187)</td></tr>
+          <tr><td class="mono">ggml/</td><td>the tensor library, with one directory per backend under <code>ggml/src/</code> (18)</td></tr>
+          <tr><td class="mono">common/</td><td>the helper library, with its Jinja engine in <code>common/jinja/</code></td></tr>
+          <tr><td class="mono">tools/</td><td>the programs that are shipped; also the server and the multimodal library <code>mtmd</code></td></tr>
+          <tr><td class="mono">app/</td><td>the one binary named <code>llama</code>: a table of subcommands ({at('cmds')})</td></tr>
+          <tr><td class="mono">examples/</td><td>small programs that show one use each</td></tr>
+          <tr><td class="mono">ui/</td><td>the web app that the server serves</td></tr>
+          <tr><td class="mono">conversion/, gguf-py/</td><td>Python: one class per model family to convert it, and the library that writes the file format</td></tr>
+          <tr><td class="mono">vendor/</td><td>third-party code (an HTTP library, a JSON library, image and audio decoders)</td></tr>
+          <tr><td class="mono">models/, grammars/, tests/</td><td>vocabulary-only files and templates for the tests, sample grammars, the tests</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>library</th><th>declared in</th><th>links to</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">ggml-base</td><td class="mono at">{at('ggml-base@lib')}</td><td>nothing of the project: tensors, graphs, the file format, quantising</td></tr>
+          <tr><td class="mono">ggml-cpu, ggml-cuda, …</td><td class="mono at">{at('ggml_add_backend_library')}</td><td><span class="mono">ggml-base</span>; one library per backend</td></tr>
+          <tr><td class="mono">ggml</td><td class="mono at">{at('ggml@lib')}</td><td><span class="mono">ggml-base</span> and every backend switched on: the registry of devices</td></tr>
+          <tr><td class="mono">llama</td><td class="mono at">{at('llama@lib')}</td><td><span class="mono">ggml</span></td></tr>
+          <tr><td class="mono">llama-common</td><td class="mono at">{at('llama-common@lib')}</td><td><span class="mono">llama</span></td></tr>
+          <tr><td class="mono">mtmd</td><td class="mono at">{at('mtmd@lib')}</td><td><span class="mono">llama</span>, <span class="mono">ggml</span>; it may not link the helper library</td></tr>
+          <tr><td class="mono">server-context, llama-server-impl</td><td class="mono at">{at('server-context@lib')}</td><td><span class="mono">llama-common</span>, <span class="mono">mtmd</span>, the web app</td></tr>
+          <tr><td class="mono">llama-cli-impl</td><td class="mono at">{at('llama-cli-impl@lib')}</td><td><span class="mono">llama-server-impl</span>, <span class="mono">llama-common</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note mono">
+      A backend is switched on by an option of the build named after it: GGML_CUDA, GGML_METAL, GGML_VULKAN, and so on
+      (ggml/CMakeLists.txt). The processor backend is always built.
+    </p>
+  </InLlamaCpp>
+
+  <p class="carry">
+    <strong>What to keep.</strong> Programs, then helpers, then libllama, then ggml, then one backend
+    per kind of hardware; each row uses only what is below it; the programs see one header.
+    <strong>Next:</strong> one program going down through all five rows, once.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-1">level 1</p>
+  <h2>One run, start to finish</h2>
+  <p class="question">What happens, in order, between a command line and a line of text?</p>
+  <Where at="all">
+    <p>The whole path once, from the top row to the bottom one. Levels 2 to 7 each open one stretch of it.</p>
+  </Where>
+
+  <h3 id="run">Twelve steps</h3>
+  <p>
+    The program followed here is <code>examples/simple</code>: 238 lines, the smallest complete
+    program in the repository, and one that uses nothing but the public header. It loads a
+    model, feeds it a prompt, and prints the tokens the model continues with. It was run once,
+    with a clock around every call, on the prompt <span class="mono">Once upon a time</span>.
+  </p>
+  <RunPipeline>
+    One recorded run of <span class="mono">llama-simple</span> on <span class="mono">stories260K.gguf</span>.
+    A dashed outline is a thing the run has not created yet. Times are from this one run and change a little from run to run.
+  </RunPipeline>
+  <p>
+    The figure has one thing to show above all: the order in which things come to exist. The
+    model object is made from the file. The context is made from the model. The sampler and the
+    batch are made on their own. Only then does anything get computed, and what is computed,
+    again and again, is one call: <code>llama_process</code>.
+  </p>
+
+  <h3 id="timeline">The run to scale</h3>
+  <p>
+    Here is the same run with time drawn to scale. The whole of it took {ms(timelineAll)} milliseconds, because the
+    model is tiny; what carries over to any model is the pattern.
+  </p>
+  <figure class="fig">
+    <div class="timeline" role="img" aria-label="The run as a bar of time, one piece per call">
+      {TIMELINE.map((t) => <span class={`seg ${t.tone}`} style={`flex: ${t.ms.toFixed(3)} 0 0`} title={`${t.name}: ${ms(t.ms)} ms`} />)}
+    </div>
+    <p class="timeline-key mono">
+      <span><i class="k once"></i>find the devices · {ms(run.ms.backend_init)} ms</span>
+      <span><i class="k model"></i>load the model · {ms(run.ms.load)} ms</span>
+      <span><i class="k ctx"></i>create the context · {ms(run.ms.context)} ms</span>
+      <span><i class="k tok"></i>{run.calls.length} passes: {ms(first.ms_process)} ms for the {first.n_tokens} tokens of the prompt, then {ms(perToken)} ms each</span>
+    </p>
+    <figcaption class="mono">
+      The calls of one run, in order, to scale. Tokenising ({ms(run.ms.tokenize)} ms), making the sampler and each choice
+      of a token (a microsecond or two) are too short to draw.
+    </figcaption>
+  </figure>
+  <p>
+    Setting up takes as long as generating a dozen tokens, and it is paid once. The first pass
+    costs more than the later ones because it carries the {first.n_tokens} tokens of the prompt;
+    every later pass carries one. With a larger model every piece of the bar grows, and the
+    pattern stays.
+  </p>
+
+  <h3 id="rhythms">Four rhythms</h3>
+  <p>The twelve steps fall into four groups, by how often they happen.</p>
+  <figure class="fig">
+    <div class="four">
+      <div class="card">
+        <p class="card-title mono">once per process</p>
+        <p>Find the devices.</p>
+        <p class="card-sub mono">llama_backend_init</p>
+      </div>
+      <div class="card amber">
+        <p class="card-title mono">once per model file</p>
+        <p>Read the file, build the model object, map the weights.</p>
+        <p class="card-sub mono">llama_model_load_from_file</p>
+      </div>
+      <div class="card blue">
+        <p class="card-title mono">once per context</p>
+        <p>Create the memory, measure the largest pass, set the scratch space aside.</p>
+        <p class="card-sub mono">llama_init_from_model</p>
+      </div>
+      <div class="card red">
+        <p class="card-title mono">once per token</p>
+        <p>Fill a batch, run a pass, choose a token, turn it into text.</p>
+        <p class="card-sub mono">llama_process, llama_sampler_sample, llama_token_to_piece</p>
+      </div>
+    </div>
+    <figcaption class="mono">The colours are those of the bar above.</figcaption>
+  </figure>
+  <p>
+    Almost every design choice in the library moves work from the right of this picture to the
+    left. Whatever can be decided when the model is loaded is decided then; whatever can be
+    measured when the context is created is measured then; so that the loop on the right has
+    as little left to do as possible.
+  </p>
+
+  <InLlamaCpp id="source-1" tag="in the source" title="the nine calls of the example, where each is declared and where it is defined">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>call</th><th>in the example</th><th>declared</th><th>defined</th></tr></thead>
+        <tbody>
+          {
+            SIMPLE_CALLS.map(([name, s, h, d]) => (
+              <tr>
+                <td><code>{name}</code></td>
+                <td class="mono at">{at(s)}</td>
+                <td class="mono at">{at(h)}</td>
+                <td class="mono at">{d ? at(d) : 'src/llama-batch.cpp'}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+    <p>
+      The example fills its batch with a helper of its own, <code>batch_set_tokens</code> ({at('batch_set_tokens')}): for each
+      token <code>llama_batch_ext_add_token</code>, then <code>llama_batch_ext_set_pos</code>, and at the end
+      <code>llama_batch_ext_set_output_logits</code> on the last one. Positions are not filled in by the library: the
+      header says the caller must set them.
+    </p>
+    <p>
+      Older programs call <code>llama_decode</code> with a <code>llama_batch</code>. Both still exist and are marked
+      deprecated ({at('llama_decode@h')}): the text of the mark says to use <code>llama_process</code> with
+      <code>LLAMA_PROCESS_TYPE_DECODE</code>. This page uses only the current calls.
+    </p>
+    <p>
+      The trace of the run was made by a copy of the example with a clock around each call
+      (<span class="mono">probes/run_trace.cpp</span> in the explainers repository), built against the same commit.
+    </p>
+  </InLlamaCpp>
+
+  <p class="carry">
+    <strong>What to keep.</strong> File → model → context → (batch → pass → scores → token → text), the part in
+    brackets once per token. <strong>Next:</strong> the four things the program holds while this happens.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-2">level 2</p>
+  <h2>Four objects</h2>
+  <p class="question">What does a program hold in its hands, and what is inside each?</p>
+  <Where at={['header', 'model', 'context', 'batch', 'sampler']}>
+    <p>The public face of the library: four handles, and the functions that take them.</p>
+  </Where>
+
+  <h3 id="objects">What each holds</h3>
+  <p>
+    The header gives a program four kinds of object. It never sees inside them: it gets a
+    handle, and passes it back to functions. They differ in what they hold and in whether a
+    pass changes them.
+  </p>
+  <figure class="fig">
+    <div class="two">
+      <div class="card amber">
+        <p class="card-title mono">llama_model</p>
+        <p>What was read from the file: the settings, the vocabulary, and the tensors with the memory their weights are in.</p>
+        <dl>
+          <dt>made by</dt><dd>loading a file</dd>
+          <dt>changed by a pass</dt><dd>never. Several contexts can use one model at the same time, and they share its weights.</dd>
+        </dl>
+      </div>
+      <div class="card blue">
+        <p class="card-title mono">llama_context</p>
+        <p>The working state on top of one model: the memory of what was computed so far, the graph and its scratch space, the scores of the last pass, the threads.</p>
+        <dl>
+          <dt>made by</dt><dd>a model and a few settings (how many tokens it can hold, how many texts at once)</dd>
+          <dt>changed by a pass</dt><dd>yes: every pass adds to its memory and replaces its scores.</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <p class="card-title mono">llama_batch_ext</p>
+        <p>A request: tokens, the position of each, the text each belongs to, and which of them want scores back.</p>
+        <dl>
+          <dt>made by</dt><dd>the program, for a context; it can be emptied and filled again</dd>
+          <dt>changed by a pass</dt><dd>no. It is read, then it is the program's again.</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <p class="card-title mono">llama_sampler</p>
+        <p>The rule for choosing a token from a row of scores, as a chain of steps, with whatever those steps remember (the tokens chosen so far, a random generator).</p>
+        <dl>
+          <dt>made by</dt><dd>the program, link by link</dd>
+          <dt>changed by a pass</dt><dd>no. It changes when it accepts a token.</dd>
+        </dl>
+      </div>
+    </div>
+    <figcaption class="mono">The four handles of include/llama.h. A fifth, the vocabulary, is not made by the program: it is asked of the model.</figcaption>
+  </figure>
+  <p>
+    The split between the first two is the one that matters. Everything that is expensive to
+    build and never changes is in the model; everything that belongs to one use of it is in
+    the context. That is why a server can answer several people with one copy of the weights,
+    and why a conversation can be thrown away without loading anything again.
+  </p>
+
+  <h3 id="lifetimes">Who exists when</h3>
+  <figure class="fig">
+    <div class="life mono">
+      <p class="steps" aria-hidden="true">
+        <span class="lbl">step of the run</span>
+        {Array.from({ length: 12 }, (_, i) => <span class="s">{i + 1}</span>)}
+      </p>
+      {
+        LIFE.map((o) => (
+          <p>
+            <span class="lbl">{o.name}</span>
+            {Array.from({ length: 12 }, (_, i) => <span class={`s ${i + 1 >= o.from ? `on ${o.tone}` : ''}`} />)}
+          </p>
+        ))
+      }
+    </div>
+    <figcaption class="mono">
+      The twelve steps of the run figure. Each object exists from the step that creates it. At the last step they are
+      freed in the reverse order: batch, sampler, context, model.
+    </figcaption>
+  </figure>
+  <p>
+    The order is forced by what each needs: a context is made from a model, and a batch is made
+    for a context. A model must therefore outlive every context made from it.
+  </p>
+
+  <InLlamaCpp id="source-2" tag="in the source" title="the public header by sections, and what stands behind each handle">
+    <p>
+      <code>include/llama.h</code> is 1 766 lines of C. Its sections, in the order of the file:
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>lines</th><th>section</th><th>for example</th></tr></thead>
+        <tbody>
+          {HEADER_SECTIONS.map(([lines, what, eg]) => <tr><td class="mono at">{lines}</td><td>{what}</td><td class="mono small">{eg}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>handle</th><th>the real thing</th><th>at</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">llama_model</td><td><code>struct llama_model</code>; every architecture is a class derived from <code>llama_model_base</code></td><td class="mono at">{at('llama_model')}<br />{at('llama_model_base')}</td></tr>
+          <tr><td class="mono">its settings</td><td><code>struct llama_hparams</code></td><td class="mono at">{at('llama_hparams')}</td></tr>
+          <tr><td class="mono">its tensors</td><td><code>struct llama_layer</code>, one per block: a flat list of tensor pointers shared by all architectures</td><td class="mono at">{at('llama_layer')}</td></tr>
+          <tr><td class="mono">llama_vocab</td><td><code>struct llama_vocab</code></td><td class="mono at">{at('llama_vocab')}</td></tr>
+          <tr><td class="mono">llama_context</td><td><code>struct llama_context</code>; its constructor is level 4</td><td class="mono at">{at('llama_context::llama_context')}</td></tr>
+          <tr><td class="mono">llama_batch_ext</td><td>a list of entries, each with an id or a vector, its texts, its position, an output mark</td><td class="mono at">{at('llama_batch_ext')}</td></tr>
+          <tr><td class="mono">llama_sampler</td><td>a table of functions, <code>llama_sampler_i</code>, and a pointer to its state</td><td class="mono at">{at('llama_sampler_i@h')}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>
+      The options a program can give are two structures: <code>llama_model_params</code> ({at('llama_model_params@h')}) for
+      loading, and <code>llama_context_params</code> ({at('llama_context_params@h')}) for a context. A third header,
+      <code>src/llama-ext.h</code>, holds functions that are not yet part of the public face; the helper library and the
+      server use some of them.
+    </p>
+  </InLlamaCpp>
+
+  <p class="carry">
+    <strong>What to keep.</strong> The model is the file in memory and never changes; the context is one use of it and
+    changes at every pass; a batch is a request; a sampler is a rule. <strong>Next:</strong> how the first of them comes
+    out of a file.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-3">level 3</p>
+  <h2>From a file to a model in memory</h2>
+  <p class="question">What is in a model file, and how much of it is read when a model is loaded?</p>
+  <Where at={['model', 'vocab', 'ggml', 'device']}>
+    <p>Step 3 of the run. The file format and its reader belong to ggml; what the content means belongs to libllama.</p>
+  </Where>
+
+  <h3 id="gguf">The file</h3>
+  <p>
+    A model is one file, in a format named GGUF. It holds three kinds of thing, one after the
+    other: settings, as pairs of a name and a value; a table of contents, with one record per
+    tensor; and the weights. Here is the file of the run, with nothing left out.
+  </p>
+  <GgufFile caption="The real file of the run, read byte by byte. Point at a piece of any of the three bars." />
+  <p>
+    Two things stand out. The description is small: {n(head)} bytes of {n(gguf.file_bytes)},
+    and more than half of it is the vocabulary. And the weights are stored exactly as they will
+    be used: tensor after tensor, each at a known place. Nothing has to be decoded.
+  </p>
+  <p>
+    A larger file has the same shape. A model of 270 million weights measured the same way,
+    Gemma-3-270m with 8 bits per weight, is a file of 291 546 144 bytes with 45 settings and 236
+    tensor records; its description is 6 527 520 bytes, 2.2 % of the file, and 4.4 of those 6.5
+    megabytes are the text of its 262 144 tokens.
+  </p>
+
+  <h3 id="load">Six steps</h3>
+  <p>
+    Loading goes through the file in the order it is written, and stops being general as late
+    as it can. On the right is what the run printed at each step.
+  </p>
+  <figure class="fig">
+    <ol class="steps-log">
+      {
+        LOAD_STEPS.map((s) => (
+          <li>
+            <div class="what">
+              <p class="card-title">{s.name}</p>
+              <p>{s.text}</p>
+            </div>
+            <pre class="said mono">{s.log.join('\n')}</pre>
+          </li>
+        ))
+      }
+    </ol>
+    <figcaption class="mono">
+      Left: the step. Right: lines of the run's own log, unedited. "layer 5" is the output: the model has blocks 0 to 4.
+    </figcaption>
+  </figure>
+  <p>
+    The second step is where libllama stops being one program for all models. The library
+    knows about 180 architectures by name. For each there is one class, in one file, and from
+    this step on that class is asked three things: which settings to read, which tensors to
+    expect, and (at every pass, level 6) which operations to run.
+  </p>
+
+  <h3 id="mmap">Mapped, not copied</h3>
+  <p>
+    The last step is the one that makes loading fast. The run printed
+    <span class="mono">load_mode = mmap</span>: the file was not read into memory. The operating
+    system was asked to make the file appear at an address, and each tensor was given a pointer
+    into it. The bytes come from the disk when they are first touched, and stay shared with any
+    other program that maps the same file.
+  </p>
+  <figure class="fig">
+    <div class="mapped mono">
+      <div class="m-row">
+        <span class="m-lbl">the file on disk</span>
+        <span class="m-bar"><i class="hd" style={`flex: ${head} 0 0`}></i><i class="pre" style={`flex: ${exampleTensor.offset} 0 0`}></i><i class="t" style={`flex: ${exampleTensor.bytes} 0 0`}></i><i class="post" style={`flex: ${gguf.file_bytes - head - exampleTensor.offset - exampleTensor.bytes} 0 0`}></i></span>
+      </div>
+      <div class="m-row">
+        <span class="m-lbl">the same bytes, at an address in memory</span>
+        <span class="m-bar map"><i class="hd" style={`flex: ${head} 0 0`}></i><i class="pre" style={`flex: ${exampleTensor.offset} 0 0`}></i><i class="t" style={`flex: ${exampleTensor.bytes} 0 0`}></i><i class="post" style={`flex: ${gguf.file_bytes - head - exampleTensor.offset - exampleTensor.bytes} 0 0`}></i></span>
+      </div>
+      <p class="m-note">
+        <span class="chip on">blk.0.attn_q.weight</span>
+        <span class="arrow" aria-hidden="true">→</span>
+        start of the mapping + {n(head)} (where the weights begin) + {n(exampleTensor.offset)} (its offset in its record) = byte {n(head + exampleTensor.offset)};
+        {n(exampleTensor.bytes)} bytes, drawn in red
+      </p>
+    </div>
+    <figcaption class="mono">
+      One tensor of the run's file, to scale. The model object holds the name, the shape and this address; it holds no
+      copy of the weights.
+    </figcaption>
+  </figure>
+  <p>
+    This only works when the device that computes can read the computer's ordinary memory. A
+    graphics card has memory of its own: for the layers assigned to one, a buffer is created
+    there and the bytes are copied into it from the mapping. Which layers go where is decided
+    by one setting of the program, the number of layers to put on the card; by default it is
+    all of them.
+  </p>
+
+  <h3 id="convert">Where files come from</h3>
+  <p>
+    Nobody writes a GGUF file by hand, and llama.cpp does not train models. A model is
+    published by its authors as weights in another format with a description of its own. The
+    Python in the repository rewrites that into one GGUF file: for each family of models a
+    small class says how its settings and tensors are renamed to the names used above.
+    Quantising, storing the weights in fewer bits, is a second step from one GGUF file to
+    another, done by a program of the tools row with a function of the library.
+  </p>
+
+  <InLlamaCpp id="source-3" tag="in the source" title="the chain of calls that loads a model, the format's constants, the ways to load">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>function</th><th>at</th><th>what it does</th></tr></thead>
+        <tbody>
+          {LOAD_CHAIN.map(([name, key, says]) => <tr><td><code>{name}</code></td><td class="mono at">{at(key)}</td><td>{says}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+    <ul>
+      <li>
+        <strong>The format.</strong> The four letters are <code>GGUF_MAGIC</code> ({at('GGUF_MAGIC')}), the version is 3
+        ({at('GGUF_VERSION')}), the weights start at a multiple of 32 bytes unless the key
+        <code>general.alignment</code> says otherwise ({at('GGUF_DEFAULT_ALIGNMENT')}). A text is stored as its length on 8
+        bytes, then its bytes. A value is one of 13 types.
+      </li>
+      <li>
+        <strong>The names.</strong> Every key the library reads is listed once, with a place for the architecture's name:
+        <code>"%s.context_length"</code>, <code>"%s.block_count"</code> ({at('LLM_KV_NAMES')}). Tensor names are listed the
+        same way: <code>"blk.%d.attn_q"</code> ({at('LLM_TENSOR_NAMES')}). The architectures are an enumeration
+        ({at('llm_arch')}) and a table of their names ({at('LLM_ARCH_NAMES')}).
+      </li>
+      <li>
+        <strong>One architecture.</strong> The class of the run's model is in <code>src/models/llama.cpp</code>, 232 lines:
+        its settings ({at('llama_model_llama::load_arch_hparams')}), its tensors
+        ({at('llama_model_llama::load_arch_tensors')}), its graph ({at('llama_model_llama::graph')}).
+      </li>
+      <li>
+        <strong>The ways to load.</strong> One option, <code>load_mode</code>, with six values: automatic, plain reading,
+        mapping, mapping with the pages locked in memory, locking without mapping, and reading that bypasses the
+        system's file cache. The mapping itself is one call ({at('mmap')}). Other options of
+        <code>llama_model_params</code>: the devices, <code>n_gpu_layers</code>, a callback that reports progress and can
+        cancel, <code>vocab_only</code>, and <code>no_alloc</code>, which goes through every step but allocates and
+        reads nothing: it is how the helper library measures whether a model will fit.
+      </li>
+      <li>
+        <strong>Making a file.</strong> <code>convert_hf_to_gguf.py</code> is a driver of 339 lines; the classes are in
+        <code>conversion/</code>, the writer of the format in <code>gguf-py/</code>. Quantising:
+        <code>llama_model_quantize</code> ({at('llama_model_quantize')}), called by <span class="mono">llama-quantize</span>.
+      </li>
+    </ul>
+    <p class="note mono">
+      The layout of the two files was read with probes/gguf_layout.py, which uses nothing but the format's description.
+    </p>
+  </InLlamaCpp>
+
+  <p class="carry">
+    <strong>What to keep.</strong> A file is settings, a table of contents and weights; loading reads the first two,
+    chooses the class of the architecture, and points the tensors at the third. <strong>Next:</strong> what must exist
+    on top of a model before it can be run.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-4">level 4</p>
+  <h2>The context: everything built before the first token</h2>
+  <p class="question">What does a model need around it to be run, and when is that made?</p>
+  <Where at={['context', 'memory', 'graph', 'ggml']}>
+    <p>Step 5 of the run. The context is where libllama meets ggml: it owns ggml's scheduler and decides what it is given.</p>
+  </Where>
+
+  <h3 id="context">Built once</h3>
+  <p>
+    A model on its own cannot be run: there is nowhere to keep what a pass computes. Creating a
+    context builds all of that, in this order.
+  </p>
+  <ol class="built">
+    <li>
+      <strong>Settle the settings.</strong> What the program asked for is checked against the model. The run asked
+      for room for 16 tokens; a context is always rounded up to a multiple of 256, so it got 256.
+    </li>
+    <li>
+      <strong>Open the backends.</strong> One per device the model's layers were put on, and always the processor.
+      These are ggml objects: each can run a graph.
+    </li>
+    <li>
+      <strong>Make the output buffer.</strong> The place where the scores of a pass are copied for the program.
+    </li>
+    <li>
+      <strong>Make the memory.</strong> The model is asked which kind it needs. For a transformer it is the
+      cache of keys and values: one row per token it can hold, in every block.
+    </li>
+    <li>
+      <strong>Measure the largest pass.</strong> The graph of the largest batch the context will accept is built, and
+      ggml's scheduler is asked how much scratch space it would need. That space is set aside now. Nothing is computed.
+    </li>
+  </ol>
+  <figure class="fig">
+    <pre class="said mono wide">{log(/^llama_context: (n_ctx |n_batch|n_ubatch)|n_ctx_seq \(|output buffer|llama_kv_cache: size|worst-case|compute buffer size =|graph: nodes/).join('\n')}</pre>
+    <figcaption class="mono">What the run printed while the context was created, in order. 164 is the number of operations of one pass.</figcaption>
+  </figure>
+
+  <h3 id="holds">What it holds</h3>
+  <p>
+    After this step, everything the run will ever use exists. To one scale:
+  </p>
+  <figure class="fig">
+    <div class="bars mono wide-name">
+      {
+        HOLD.map((h) => (
+          <p>
+            <span class="name">{h.name}</span>
+            <span class="track"><span class="bar" style={`width: ${Math.max(0.3, (h.mib / holdMax) * 100).toFixed(2)}%`} /></span>
+            <span class="val">{h.mib < 0.01 ? `${n(h.mib * MIB)} bytes` : `${h.mib.toFixed(2)} MiB`}</span>
+          </p>
+        ))
+      }
+    </div>
+    <figcaption class="mono">
+      The four blocks of memory of the run, one scale. The first belongs to the model, the other three to the context.
+    </figcaption>
+  </figure>
+  <p>
+    In this tiny model the weights dominate. The cache grows with the number of tokens the
+    context can hold, and in a real model with a long context it can reach the size of the
+    weights; <a href={`${TOKEN_TO_LOGIT}#level-4`}>Token to Logit, level 4</a> works that out. The
+    scratch space is the surprise: one pass through five blocks needs 0.02 MiB, because an
+    intermediate result is thrown away as soon as nothing needs it any more and its place is
+    used again. Working that out is ggml's job, and the subject of part 2.
+  </p>
+
+  <h3 id="reserve">Measured in advance</h3>
+  <p>
+    The last step of the list is why the loop of level 1 never waits for memory. The context
+    does not know which batches will come, so it builds the two extreme ones: the largest batch
+    it accepts, and a batch of one token. It keeps the larger of the two answers. The run's log
+    shows both: a graph for 5 tokens, the size of its largest batch, and a graph for 1.
+  </p>
+  <p>
+    The memory is behind an interface for the same reason the architectures are classes: there
+    are several kinds, and the context does not want to know which one it has. It asks three
+    things of any memory: is there room for this batch, write this batch down, and forget this
+    part of this text.
+  </p>
+
+  <InLlamaCpp id="source-4" tag="in the source" title="the constructor, the kinds of memory, the settings of a context">
+    <ul>
+      <li>
+        <code>llama_init_from_model</code> ({at('llama_init_from_model')}) checks the settings and runs the constructor
+        ({at('llama_context::llama_context')}). The rounding to 256 is one line ({at('GGML_PAD@n_ctx')}).
+      </li>
+      <li>
+        The memory is created by the model: <code>llama_model::create_memory</code> ({at('llama_model::create_memory')}),
+        a long function that looks at the architecture and at its settings.
+      </li>
+      <li>
+        The measuring is <code>llama_context::sched_reserve</code> ({at('llama_context::sched_reserve')}): it creates
+        ggml's scheduler, pretends the memory is full, and reserves the graph of the largest batch, then of one token,
+        then of the largest batch again.
+      </li>
+      <li>
+        The output buffer: <code>llama_context::output_reserve</code> ({at('llama_context::output_reserve')}).
+      </li>
+    </ul>
+    <p>The interface of a memory is <code>llama_memory_i</code> ({at('llama_memory_i')}). Its kinds, all in <code>src/</code>:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>class</th><th>file</th><th>for</th></tr></thead>
+        <tbody>
+          {MEMORIES.map(([cls, file, what]) => <tr><td class="mono small">{cls}</td><td class="mono at">{file}</td><td>{what}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+    <p>
+      The settings of a context that matter most (<code>llama_context_params</code>, {at('llama_context_params@h')}), with
+      their defaults: <code>n_ctx</code> 512, the tokens it can hold; <code>n_batch</code> 2048, the largest batch a call
+      accepts; <code>n_ubatch</code> 512, the largest piece computed at once; <code>n_seq_max</code> 1, the number of
+      texts; <code>n_threads</code> 4; <code>type_k</code> and <code>type_v</code>, the number type of the cache, 16-bit
+      by default; <code>kv_unified</code>, whether the texts share one set of cache rows.
+    </p>
+  </InLlamaCpp>
+
+  <p class="carry">
+    <strong>What to keep.</strong> A context is a memory, a scratch space measured in advance and a place for results;
+    after it is created, a pass allocates nothing. <strong>Next:</strong> one pass, from the inside.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-5">level 5</p>
+  <h2>One call of llama_process</h2>
+  <p class="question">What does the library do, in order, each time the program asks for a pass?</p>
+  <Where at={['batch', 'context', 'memory', 'graph', 'ggml', 'device']}>
+    <p>Step 8 of the run, opened. It is the one call that is repeated for every token, so it is the one worth knowing step by step.</p>
+  </Where>
+
+  <h3 id="process">Eleven steps</h3>
+  <p>
+    The figure follows the first call of the run: the five tokens of the prompt. On the left
+    are the two things the call starts from, the batch and the memory. In the middle is the
+    thing it builds, the graph. On the right is ggml, and the buffer the result ends in.
+  </p>
+  <ProcessCall>
+    The first call of the recorded run. Six of the 256 cells of the memory are drawn. A dashed red cell is reserved; a
+    number in a cell is the position it holds; a blue row is a key and a value that have been computed.
+  </ProcessCall>
+  <p>
+    Two halves are visible. Steps 1 to 5 are bookkeeping, and they are all libllama's: no number
+    of the model is touched. Steps 6 to 10 are the pass itself, and libllama's part in them is to
+    describe it (step 6) and to feed it (step 8). The arithmetic of step 9 happens in ggml.
+  </p>
+  <p>
+    The order of the bookkeeping is chosen so that a batch that cannot be run changes nothing.
+    The batch is checked before the memory is asked; the memory finds room for the whole batch
+    before any part of it is written down; and only then is anything computed.
+  </p>
+
+  <h3 id="reuse">The second call</h3>
+  <p>
+    The second call of the run has one token instead of five. Steps 1 to 5 are the same, with
+    one cell to find. At step 6 the graph of the first call cannot be used: it was built for
+    five tokens. A new one is built, for one. From the third call on, the batch has the same
+    shape as the one before, and step 6 is skipped: the graph is kept and only its inputs are
+    filled again. The run's log counts it: twelve calls, two graphs built, ten reused.
+  </p>
+  <figure class="fig">
+    <div class="calls mono">
+      {
+        run.calls.map((c, i) => (
+          <span class={`c ${i < 2 ? 'built' : 'reused'}`}>
+            <span class="i">call {i + 1}</span>
+            <span class="t">{c.n_tokens} {c.n_tokens === 1 ? 'token' : 'tokens'}</span>
+            <span class="g">{i < 2 ? 'graph built' : 'graph reused'}</span>
+          </span>
+        ))
+      }
+    </div>
+    <pre class="said mono wide">{log(/graphs reused|graph reallocs/).join('\n')}</pre>
+    <figcaption class="mono">
+      The twelve calls of the run. Under them, the two lines the library printed at the end: no graph ever needed its
+      memory to be laid out again.
+    </figcaption>
+  </figure>
+  <p>
+    This is the steady state of every program built on the library: one token in, the same
+    graph, new inputs, one row of scores out.
+  </p>
+
+  <InLlamaCpp id="source-5" tag="in the source" title="the chain of calls inside llama_process, and what it returns">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>function</th><th>at</th><th>what it does</th></tr></thead>
+        <tbody>
+          {PROCESS_CHAIN.map(([name, key, says]) => <tr><td><code>{name}</code></td><td class="mono at">{at(key)}</td><td>{says}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>returns</th><th>meaning</th></tr></thead>
+        <tbody>
+          {CODES.map(([code, what]) => <tr><td class="mono">{code}</td><td>{what}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+    <p>
+      The first five lines of this table are one chain of calls. The atlas finds it by itself:
+      <a href="/explainer/llama-cpp/atlas/#path=llama_process..ggml_backend_sched_graph_compute_async">how llama_process reaches ggml</a>.
+    </p>
+    <ul>
+      <li>
+        The test for keeping a graph is <code>llm_graph_params::allow_reuse</code> ({at('llm_graph_params::allow_reuse')}):
+        the same number of tokens and of outputs, the same settings, the same adapters. Then every input object is asked
+        whether it can be filled again as it is.
+      </li>
+      <li>
+        A model with an encoder (T5) has a second path, <code>llama_context::encode</code> ({at('llama_context::encode')}):
+        one piece only, no memory, and its result is kept for the decoder to read. The program chooses the path with the
+        second argument of <code>llama_process</code>.
+      </li>
+      <li>
+        A pass over more than one token runs on the threads set for batches, a pass over one token on the threads set
+        for generation; both default to 4.
+      </li>
+    </ul>
+  </InLlamaCpp>
+
+  <p class="carry">
+    <strong>What to keep.</strong> Check, find room, claim it, build or keep the graph, place it, fill it, compute,
+    collect. Only the last two touch the weights. <strong>Next:</strong> who writes the graph.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-6">level 6</p>
+  <h2>The graph layer</h2>
+  <p class="question">How does one library run 180 different kinds of model?</p>
+  <Where at={['model', 'graph', 'memory']}>
+    <p>Step 6 of the call. This is the largest part of libllama by far, and the only one that knows what a transformer is.</p>
+  </Where>
+
+  <h3 id="arch">One class per architecture</h3>
+  <p>
+    The answer is in <code>src/models/</code>: 187 files, {n(archLines)} lines, one architecture
+    each. Everything else in the library is written once. An architecture is a class with
+    three things to say.
+  </p>
+  <figure class="fig">
+    <div class="three">
+      <div class="card amber">
+        <p class="card-title mono">its settings</p>
+        <p>Which keys of the file to read beyond the ones every model has.</p>
+        <p class="card-sub">asked once, when the model is loaded</p>
+      </div>
+      <div class="card amber">
+        <p class="card-title mono">its tensors</p>
+        <p>The name and the shape of every tensor it expects to find in the file.</p>
+        <p class="card-sub">asked once, when the model is loaded</p>
+      </div>
+      <div class="card red">
+        <p class="card-title mono">its graph</p>
+        <p>Which operations make one pass, in which order, on which tensors.</p>
+        <p class="card-sub">asked whenever a graph is built</p>
+      </div>
+    </div>
+    <figcaption class="mono">The three questions the library asks of an architecture.</figcaption>
+  </figure>
+  <p>
+    A graph is a list of operations with the tensors each reads and the tensor each makes. It
+    is a description: building it computes nothing. That is what lets the same description be
+    measured when the context is created (level 4), handed to any device (level 5), and kept
+    from one call to the next.
+  </p>
+
+  <h3 id="builder">A builder, line by line</h3>
+  <p>
+    The class of the run's model is the plain LLaMA layout. Its graph is written in about 130
+    lines, and it reads like the list of steps of <a href={`${TOKEN_TO_LOGIT}#level-10`}>Token to
+    Logit, level 10</a>, because that is what it is.
+  </p>
+  <figure class="fig">
+    <ol class="builder mono">
+      {
+        BUILDER.map((b, i) => (
+          <li class:list={[{ loop: b.loop, first: b.loop && !BUILDER[i - 1]?.loop, last: b.loop && !BUILDER[i + 1]?.loop }]}>
+            <span class="ln">{b.lines}</span>
+            <span class="call">{b.call}</span>
+            <span class="says">{b.says}</span>
+          </li>
+        ))
+      }
+    </ol>
+    <figcaption class="mono">
+      The graph of the LLaMA architecture, src/models/llama.cpp. Left: the line. Middle: what is called there. The
+      framed lines are inside the loop over the blocks, which runs 5 times for the model of the run.
+    </figcaption>
+  </figure>
+  <p>
+    Almost every line calls a function whose name starts with <span class="mono">build_</span>. Those are
+    the shared bricks: a normalisation, an attention with its cache, a feed-forward part. They
+    are written once, with every variant inside, and each architecture picks and orders them. A
+    new model that is an old layout with one change is a short file; the bricks are where the
+    work is.
+  </p>
+  <p>
+    Each brick, in turn, is a handful of calls to ggml that each add one operation to the
+    graph. The two lines of the figure that call ggml directly, the two additions, show what
+    the bricks are made of. Thirteen lines of builder become the 164 operations of the run.
+  </p>
+  <p>
+    After the architecture's own part, the library adds a short tail that is the same for
+    all of them: reduce to one vector per text if the context was made for embeddings, attach
+    the output head, mark the results. Then the graph is done and goes to ggml.
+  </p>
+
+  <InLlamaCpp id="source-6" tag="in the source" title="the classes of the graph layer and the shared bricks">
+    <ul>
+      <li>
+        <code>llm_graph_context</code> ({at('llm_graph_context')}) is the base of every builder: it holds the settings and
+        the bricks. A builder is its constructor; for the run's model, <code>llama_model_llama::graph</code>
+        ({at('llama_model_llama::graph')}), returned by <code>build_arch_graph</code>
+        ({at('llama_model_llama::build_arch_graph')}).
+      </li>
+      <li>
+        <code>llm_graph_params</code> ({at('llm_graph_params')}) is everything that decides the shape of a graph;
+        <code>llm_graph_result</code> ({at('llm_graph_result')}) owns the graph, its inputs and the pointers to its
+        results (<code>t_logits</code>, <code>t_embd</code>).
+      </li>
+      <li>
+        An input is an object with one job: <code>llm_graph_input_i</code> ({at('llm_graph_input_i')}) has a function
+        that fills its tensors from a batch. There are about thirty kinds, most of them one per kind of memory.
+      </li>
+      <li>
+        The whole of it: <code>llama_model::build_graph</code> ({at('llama_model::build_graph')}) calls the architecture,
+        then <code>build_pooling</code>, <code>build_logits</code>, <code>build_sampling</code>.
+      </li>
+    </ul>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>brick</th><th>at</th><th>what it adds</th></tr></thead>
+        <tbody>
+          {BRICKS.map(([name, key, says]) => <tr><td><code>{name}</code></td><td class="mono at">{at(key)}</td><td>{says}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+    <p>
+      Inside the builders, <code>cb(cur, "attn_norm", il)</code> gives a tensor its name. Those names are what a program
+      sees when it asks to be called after each operation, which is how the recordings of Token to Logit read the
+      numbers of a real pass.
+    </p>
+  </InLlamaCpp>
+
+  <p class="carry">
+    <strong>What to keep.</strong> One class per architecture, saying its settings, its tensors and its graph; shared
+    bricks under them; a graph is a description. <strong>Next:</strong> what happens to the scores once the pass is done.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-7">level 7</p>
+  <h2>From scores to text</h2>
+  <p class="question">Who chooses the token, and how does it become characters?</p>
+  <Where at={['sampler', 'vocab', 'context']}>
+    <p>Steps 9 and 10 of the run. Neither touches the model's weights; both are small and run on the processor.</p>
+  </Where>
+
+  <h3 id="sample">The choice</h3>
+  <p>
+    A pass leaves a row of scores in the context: 512 numbers here, one per token of the
+    vocabulary. Choosing is a separate call on a separate object. These are the three highest
+    scores of the first three passes of the run, and the token the sampler took each time.
+  </p>
+  <figure class="fig">
+    <div class="tops mono">
+      {
+        run.calls.slice(0, 3).map((c, i) => (
+          <div class="top">
+            <p class="head">after pass {i + 1}</p>
+            {c.top.map((t) => (
+              <p class:list={['row', { took: t.id === c.id }]}>
+                <span class="piece">{JSON.stringify(t.piece)}</span>
+                <span class="track"><span class="bar" style={`width: ${((t.logit / topMax) * 100).toFixed(1)}%`} /></span>
+                <span class="val">{t.logit.toFixed(2)}</span>
+              </p>
+            ))}
+          </div>
+        ))
+      }
+    </div>
+    <figcaption class="mono">
+      Scores of the recorded run, one scale. The framed row is the token taken: with the "greedy" link, always the first.
+    </figcaption>
+  </figure>
+  <p>
+    Then the vocabulary turns the id into its piece of text, and the program prints it:
+    <span class="mono">{run.prompt}</span><span class="mono llama">{printed}</span>. A token is not a word:
+    <span class="mono">girl</span> came out as three, <span class="mono">" g"</span>, <span class="mono">"ir"</span>,
+    <span class="mono">"l"</span>, because this model's vocabulary has only 512 entries.
+  </p>
+
+  <h3 id="chain">A chain</h3>
+  <p>
+    A sampler is a chain of links, and each link does one thing to the list of candidates: drop
+    all but the best 40, divide the scores by a temperature, forbid what a grammar does not
+    allow, draw one at random. The run's chain has a single link. The library offers
+    {SAMPLERS.length}, and a program can write its own, because a link is nothing but a small table of
+    functions: apply yourself to these candidates, take note that this token was chosen, reset.
+  </p>
+  <p>
+    What each link computes is the subject of <a href={`${TOKEN_TO_LOGIT}#level-6`}>Token to Logit,
+    level 6</a>. What matters here is where it sits: outside the model and outside the context.
+    The same scores can be given to two chains, and a chain can be changed between two tokens.
+  </p>
+
+  <h3 id="chat">Chat formats</h3>
+  <p>
+    One thing happens before the first step of the run in any program that chats: the messages
+    of a conversation are written out as one text, with the marks the model was trained with
+    around each. The library has a small function for this that knows a fixed list of formats.
+    The programs use something larger: models now ship their format as a template in a small
+    programming language, stored as one of the settings of the file, and the helper library
+    (level 8) has an interpreter for it.
+  </p>
+
+  <InLlamaCpp id="source-7" tag="in the source" title="the calls of sampling and of the vocabulary, the links, the kinds of tokeniser">
+    <ul>
+      <li>
+        <code>llama_sampler_sample</code> ({at('llama_sampler_sample')}) reads the row with
+        <code>llama_get_logits_ith</code>, makes the list of candidates, applies the chain, takes the selected one and
+        calls <code>llama_sampler_accept</code> ({at('llama_sampler_accept')}) so that the links can remember it.
+      </li>
+      <li>
+        A chain is made by <code>llama_sampler_chain_init</code> ({at('llama_sampler_chain_init')}) and grown by
+        <code>llama_sampler_chain_add</code> ({at('llama_sampler_chain_add')}). The table of functions of a link is
+        <code>llama_sampler_i</code> ({at('llama_sampler_i@h')}).
+      </li>
+      <li>
+        The links the header offers, each as <code>llama_sampler_init_…</code>:
+        <span class="mono small">{SAMPLERS.join(', ')}</span>.
+      </li>
+      <li>
+        The grammar is one of them: it sets the score of every candidate it forbids to minus infinity
+        (<code>llama_grammar_apply_impl</code>, {at('llama_grammar_apply_impl')}).
+      </li>
+      <li>
+        A context can also be given samplers when it is created. The first links of such a chain are then added to the
+        graph and run on the device with the pass; the header marks this as experimental.
+      </li>
+      <li>
+        Text to ids: <code>llama_tokenize</code> ({at('llama_tokenize')}), which ends in
+        <code>llama_vocab::impl::tokenize</code> ({at('llama_vocab::impl::tokenize')}). Ids to text:
+        <code>llama_token_to_piece</code> ({at('llama_token_to_piece')}) for one, <code>llama_detokenize</code>
+        ({at('llama_detokenize')}) for a list.
+      </li>
+      <li>
+        Chat: <code>llama_chat_apply_template</code> ({at('llama_chat_apply_template')}) and the formats it knows
+        (<code>llm_chat_apply_template</code>, {at('llm_chat_apply_template')}). The header says of it: "This function
+        does not use a jinja parser."
+      </li>
+    </ul>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>kind of vocabulary</th><th>the header's words for it</th></tr></thead>
+        <tbody>
+          {VOCABS.map(([kind, what]) => <tr><td class="mono">{kind}</td><td>{what}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+  </InLlamaCpp>
+
+  <p class="carry">
+    <strong>What to keep.</strong> The pass ends at a row of scores; a sampler, outside the model, turns it into one id;
+    the vocabulary turns the id into text. <strong>Next:</strong> what real programs add around this loop.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-8">level 8</p>
+  <h2>Around the library</h2>
+  <p class="question">What do the real programs add to the loop of level 1?</p>
+  <Where at={['program', 'helpers']}>
+    <p>The two top rows of the map. Nothing here computes; all of it decides what to ask the library, and when.</p>
+  </Where>
+
+  <h3 id="common">The helper library</h3>
+  <p>
+    The example of this page parses three options by hand and prints raw tokens. A program
+    people use needs much more around the same nine calls, and nearly all of it is in one
+    place, <code>common/</code>: {n(PARTS.find((p) => p.id === 'common')!.lines)} lines.
+  </p>
+  <figure class="fig">
+    <div class="three">
+      <div class="card">
+        <p class="card-title mono">before the model</p>
+        <p>Every option of every program, read from the command line, the environment or a file. Finding a model by its name and downloading it. Working out how much of a model fits on the graphics card.</p>
+      </div>
+      <div class="card">
+        <p class="card-title mono">before a pass</p>
+        <p>Turning a conversation into one text with the model's own template. Turning a description of the wanted answer into a grammar.</p>
+      </div>
+      <div class="card">
+        <p class="card-title mono">after a pass</p>
+        <p>A sampler with sensible defaults. Reading the model's text back into parts: the answer, the reasoning, a call to a tool. Guessing several tokens ahead with a smaller model.</p>
+      </div>
+    </div>
+    <figcaption class="mono">What common/ adds, by when it is used. It is linked into every program except the smallest examples.</figcaption>
+  </figure>
+
+  <h3 id="server">The server</h3>
+  <p>
+    The largest program is <span class="mono">llama-server</span>. It is the loop of level 1 with two
+    changes: the requests come from the network, and several are answered at once. Its design
+    follows from one fact of level 2: a context is changed by every pass. The server therefore
+    gives its context to a single thread.
+  </p>
+  <figure class="fig">
+    <div class="server mono">
+      <div class="col http">
+        <p class="col-name">network threads</p>
+        <p class="b">receive a request</p>
+        <p class="b">apply the chat template, cut the text into tokens</p>
+        <p class="b">make a task</p>
+        <p class="b late">send each piece of the answer as it arrives</p>
+      </div>
+      <div class="col q">
+        <p class="col-name">two queues</p>
+        <p class="b q1">tasks <span class="arrow" aria-hidden="true">→</span></p>
+        <p class="b q2"><span class="arrow" aria-hidden="true">←</span> results</p>
+      </div>
+      <div class="col loop">
+        <p class="col-name">one thread, one loop, one context</p>
+        <p class="b">take the new tasks; give each a slot</p>
+        <p class="b">fill one batch from all the slots that have something to compute</p>
+        <p class="b hot">llama_process</p>
+        <p class="b">for each slot: choose a token, turn it into text, send it</p>
+        <p class="again">and again, while any slot is busy</p>
+      </div>
+    </div>
+    <figcaption class="mono">
+      The server's threads. A slot is one conversation in progress: one text of the context, with its own sampler.
+    </figcaption>
+  </figure>
+  <p>
+    The network threads never touch the model. They do everything that can be done without it,
+    which includes the two steps that only need the vocabulary, and put a task on a queue. One
+    thread owns the context. Each turn of its loop builds a single batch that mixes the tokens
+    of every conversation in progress, each labelled with its text, and runs one pass for all
+    of them. That is how four people share one copy of the weights and one sweep through them;
+    <a href={`${TOKEN_TO_LOGIT}#level-7`}>Token to Logit, level 7</a> shows why that costs
+    little more than serving one.
+  </p>
+  <p>
+    The chat program of the terminal, <span class="mono">llama-cli</span>, is built on this: it starts the
+    server inside its own process and sends it requests, like a browser would. The web page the
+    server shows is a separate project in <code>ui/</code>, compiled into the server as data.
+    And when the server is started without a model, it becomes a router: it starts one more
+    server per model, each a process of its own, and passes requests on.
+  </p>
+
+  <h3 id="tools">The other programs</h3>
+  <p>
+    Images and sound go through a third library, <span class="mono">mtmd</span>. It runs its own
+    small models, written on ggml directly, that turn a picture or a recording into vectors;
+    those vectors then take the place of token ids in a batch, and from there the pass is the
+    one of level 5. The remaining programs each do one job with the same nine calls, and are
+    listed in the section below.
+  </p>
+
+  <InLlamaCpp id="source-8" tag="in the source" title="one request through the server, the pieces of the helper library, the list of tools">
+    <p>
+      One streamed request to <code>/v1/chat/completions</code>, through the files of <code>tools/server/</code> (35 files,
+      30 652 lines; <code>server-context.cpp</code> alone is 7 276):
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>function</th><th>at</th><th>what it does</th></tr></thead>
+        <tbody>
+          {SERVER_REFS.map(([name, key, says]) => <tr><td><code>{name}</code></td><td class="mono at">{at(key)}</td><td>{says}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+    <ul>
+      <li>
+        A slot is <code>server_slot</code> ({at('server_slot')}) and has six states, from idle through processing its
+        prompt to generating ({at('SLOT_STATE_IDLE')}). The queues are <code>server_queue</code> ({at('server_queue')}) and
+        <code>server_response</code> ({at('server_response')}). The network layer is a third-party library, cpp-httplib.
+      </li>
+      <li>
+        Defaults: it listens on port 9931 of the local machine, and with no number of slots given it uses 4, all sharing
+        one set of cache rows.
+      </li>
+      <li>
+        The helper library: options in <code>common_params</code> ({at('common_params')}), read by
+        <code>common_params_parse</code> ({at('common_params_parse')}); model and context together from
+        <code>common_init_from_params</code> ({at('common_init_from_params')}); the sampler wrapper
+        (<code>common_sampler_init</code>, {at('common_sampler_init')}; <code>common_sampler_sample</code>,
+        {at('common_sampler_sample')}), which holds a grammar, a limit on reasoning and a chain; chat templates
+        (<code>common_chat_templates_apply</code>, {at('common_chat_templates_apply')}) on the interpreter in
+        <code>common/jinja/</code>; fitting a model to the memory there is (<code>common_fit_params</code>,
+        {at('common_fit_params')}); guessing ahead (<code>common_speculative_init</code>, {at('common_speculative_init')}).
+      </li>
+      <li>
+        <span class="mono">llama-cli</span> starts at <code>llama_cli</code> ({at('llama_cli')}).
+        <span class="mono">llama-completion</span> is the program that still drives the library directly; its loop is at
+        {at('is_antiprompt@loop')}.
+      </li>
+      <li>
+        <span class="mono">mtmd</span>: <code>mtmd_tokenize</code> ({at('mtmd_tokenize')}) cuts a prompt into pieces of text
+        and of media; <code>mtmd_helper_eval_chunks</code> ({at('mtmd_helper_eval_chunks')}) runs them in order.
+      </li>
+    </ul>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>program</th><th>what it does</th></tr></thead>
+        <tbody>
+          {TOOLS.map(([name, what]) => <tr><td class="mono">{name}</td><td>{what}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+  </InLlamaCpp>
+
+  <p class="carry">
+    <strong>What to keep.</strong> The programs differ in where requests come from and how many run at once; under all
+    of them is the same loop on the same nine calls. <strong>Next:</strong> the other edge of the library, where it hands over.
+  </p>
+
+  <!-- ====================================================================== -->
+  <p class="level mono" id="level-9">level 9</p>
+  <h2>Where ggml begins</h2>
+  <p class="question">What exactly does llama.cpp ask of the library underneath?</p>
+  <Where at={['ggml', 'device']}>
+    <p>The bottom edge of libllama. Everything below this line is part 2.</p>
+  </Where>
+
+  <h3 id="boundary">What is asked of it</h3>
+  <p>
+    At four moments on this page the work left libllama: when the file was parsed, when buffers
+    were made for the weights and for the cache, when the graph was placed on a device, and
+    when it was computed. To see the whole of the border, every call from the library's source
+    into ggml was counted and sorted by what it is for.
+  </p>
+  <figure class="fig">
+    <div class="bars mono wide-name">
+      {
+        ASKS.map((a) => (
+          <p>
+            <span class="name">{a.name}</span>
+            <span class="track"><span class="bar" style={`width: ${Math.max(0.4, (a.calls / asksMax) * 100).toFixed(1)}%`} /></span>
+            <span class="val">{n(a.calls)}</span>
+          </p>
+        ))
+      }
+    </div>
+    <figcaption class="mono">
+      Places in src/ where a function of ggml is called, by kind: {n(asksAll)} places, {asksFns} different functions. Counted
+      on the text of the source at commit {COMMIT}; the grouping by kind is this page's, made from the names.
+    </figcaption>
+  </figure>
+  <p>
+    Two thirds of the border is one sentence said {n(ASKS[0].calls)} times: add this operation to the
+    graph. That is the builders of level 6. The rest is small in the count and large in
+    consequence: a few dozen places decide where every byte lives and which device runs what.
+  </p>
+  <p>So libllama needs six things from below, and each is a question this page left open.</p>
+  <figure class="fig">
+    <div class="asks">
+      <div class="card blue"><p class="card-title">a file reader</p><p>Level 3 used it. How is the format parsed, and what is a tensor before it has bytes?</p></div>
+      <div class="card blue"><p class="card-title">tensors and operations</p><p>Level 6 added 164 of them. What is one, in memory? What does adding an operation do?</p></div>
+      <div class="card blue"><p class="card-title">a graph</p><p>Level 5 built one and kept it. In what order does it run, and how is that known?</p></div>
+      <div class="card blue"><p class="card-title">buffers</p><p>Levels 3 and 4 made them for the weights and the cache. What is a buffer on a device that is not the processor?</p></div>
+      <div class="card blue"><p class="card-title">a scheduler and allocators</p><p>Level 4 measured a pass at 0.02 MiB. How is that computed, and who decides which device runs each operation?</p></div>
+      <div class="card blue"><p class="card-title">backends</p><p>Level 5 ended in "the backend runs the operations". What does one look like, and what does a second one change?</p></div>
+    </div>
+    <figcaption class="mono">The six things libllama takes from ggml. Part 2 takes them in this order.</figcaption>
+  </figure>
+
+  <h3 id="next">Next</h3>
+  <p>
+    <a href="/explainer/llama-cpp/ggml/">Part 2</a> starts at this line and goes down the same
+    way: a tensor, a graph, a buffer, a backend, the two allocators, the scheduler, and finally
+    the pages of memory under all of them, with the same run to follow. Part 3 comes back up:
+    <a href="/explainer/llama-cpp/atlas/">the atlas</a> is the map of level 0 with every box opened,
+    down to files and functions, to be explored rather than read.
+  </p>
+
+  <Callout title="How this page was made" variant="amber">
+    <p>
+      The source is upstream llama.cpp at commit {COMMIT} ({COMMIT_DATE}). The {Object.keys(REFS).length} places cited
+      in the closed sections are kept in one table and checked against that source by a script: each must name the
+      function on the line it gives. The run was made with a build of the same commit, on the processor only. The model
+      is <span class="mono">stories260K.gguf</span> from the collection of test models of the llama.cpp project.
+    </p>
+  </Callout>
+</ProseLayout>
+
+<style>
+  /* -- page furniture (the same as the Token to Logit page) ------------------------------------ */
+  .toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    font-size: var(--text-xs);
+    margin-bottom: var(--space-5);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-1);
+  }
+
+  .toc a {
+    color: var(--text-faint);
+  }
+
+  .toc a.lvl {
+    color: var(--text);
+    flex-basis: 100%;
+  }
+
+  .toc a.lvl:not(:first-child) {
+    margin-top: var(--space-1);
+  }
+
+  .toc a.impl {
+    color: var(--amber);
+    opacity: 0.75;
+  }
+
+  .src,
+  .llama {
+    color: var(--amber);
+  }
+
+  .to-atlas {
+    padding: var(--space-2) var(--space-3);
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    font-size: var(--text-sm) !important;
+  }
+
+  .carry {
+    margin: var(--space-5) 0 var(--space-4);
+    padding: var(--space-2) 0 var(--space-2) var(--space-3);
+    border-left: 2px solid var(--teal);
+    color: var(--text-muted);
+  }
+
+  .carry strong {
+    color: var(--text);
+  }
+
+  .level {
+    color: var(--red);
+    font-size: var(--text-sm);
+    margin: var(--space-8) 0 0;
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--border);
+    letter-spacing: 0.04em;
+  }
+
+  .level + :global(h2) {
+    margin-top: var(--space-2) !important;
+  }
+
+  .question {
+    color: var(--text);
+    font-size: var(--text-lg) !important;
+    line-height: 1.5 !important;
+    border-left: 2px solid var(--red);
+    padding-left: var(--space-3);
+  }
+
+  .note {
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+    line-height: 1.6 !important;
+  }
+
+  .fig {
+    margin: var(--space-5) 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-0);
+  }
+
+  .fig figcaption {
+    margin-top: var(--space-3);
+    color: var(--text-faint);
+    text-align: center;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  .two,
+  .three,
+  .four,
+  .asks {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .three,
+  .asks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .card {
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent, var(--text-faint));
+    border-radius: 8px;
+    background: var(--bg-1);
+    padding: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .card.blue {
+    --accent: var(--blue);
+  }
+
+  .card.amber {
+    --accent: var(--amber);
+  }
+
+  .card.red {
+    --accent: var(--red);
+  }
+
+  .card p,
+  .card dd,
+  .card dt {
+    font-size: var(--text-sm) !important;
+    line-height: 1.55 !important;
+    margin-bottom: var(--space-1) !important;
+  }
+
+  .card-title {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .card-sub {
+    color: var(--text-faint);
+    font-size: var(--text-xs) !important;
+    overflow-wrap: anywhere;
+  }
+
+  .card dl {
+    margin: var(--space-2) 0 0;
+  }
+
+  .card dt {
+    color: var(--text-faint);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs) !important;
+    margin-top: var(--space-2);
+  }
+
+  .card dd {
+    margin: 0;
+    color: var(--text-muted);
+  }
+
+  .chip {
+    font-family: var(--font-mono);
+    color: var(--text-faint);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-2);
+    padding: 0.1rem 0.6rem;
+  }
+
+  .chip.on {
+    color: var(--text);
+    border-color: var(--red);
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    margin-bottom: var(--space-4);
+  }
+
+  .table-wrap table {
+    margin-bottom: 0;
+    width: 100%;
+  }
+
+  .table-wrap th {
+    text-align: left;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    background: var(--bg-1);
+  }
+
+  .table-wrap td {
+    vertical-align: top;
+    line-height: 1.6;
+  }
+
+  td.at {
+    color: var(--amber);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .small {
+    font-size: var(--text-xs);
+  }
+
+  /* -- bars to scale: sizes, memory, the border with ggml ------------------------------------ */
+  .bars p {
+    display: grid;
+    grid-template-columns: 9rem 1fr 5.5rem;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 0 0.35rem !important;
+    font-size: var(--text-xs) !important;
+    line-height: 1.4 !important;
+  }
+
+  .bars.wide-name p {
+    grid-template-columns: 15rem 1fr 5.5rem;
+  }
+
+  .bars .name {
+    color: var(--text-muted);
+  }
+
+  .bars .track {
+    display: block;
+    height: 0.8rem;
+    background: var(--bg-2);
+    border-radius: 2px;
+  }
+
+  .bars .bar {
+    display: block;
+    height: 100%;
+    min-width: 2px;
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+    border-radius: 2px;
+  }
+
+  .bars .val {
+    color: var(--text);
+    text-align: right;
+  }
+
+  /* -- level 1: the run to scale ------------------------------------------------------------- */
+  .timeline {
+    display: flex;
+    gap: 1px;
+    height: 1.8rem;
+  }
+
+  .timeline .seg {
+    min-width: 2px;
+    border-radius: 2px;
+    background: var(--text-faint);
+  }
+
+  .timeline .seg.model,
+  .timeline-key .k.model {
+    background: color-mix(in srgb, var(--amber) 60%, var(--bg-1));
+  }
+
+  .timeline .seg.ctx,
+  .timeline-key .k.ctx {
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+  }
+
+  .timeline .seg.tok,
+  .timeline-key .k.tok {
+    background: color-mix(in srgb, var(--red) 62%, var(--bg-1));
+  }
+
+  .timeline-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem var(--space-3);
+    margin: var(--space-2) 0 0 !important;
+    font-size: var(--text-xs) !important;
+    line-height: 1.5 !important;
+    color: var(--text-muted);
+  }
+
+  .timeline-key .k {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    margin-right: 0.35rem;
+    border-radius: 2px;
+    vertical-align: -1px;
+    background: var(--text-faint);
+  }
+
+  /* -- level 2: who exists when ---------------------------------------------------------------- */
+  .life p {
+    display: grid;
+    grid-template-columns: 9.5rem repeat(12, minmax(0, 1fr));
+    gap: 2px;
+    align-items: center;
+    margin: 0 0 0.3rem !important;
+    font-size: var(--text-xs) !important;
+    line-height: 1.3 !important;
+  }
+
+  .life .lbl {
+    color: var(--text-muted);
+  }
+
+  .life .steps .s {
+    text-align: center;
+    color: var(--text-faint);
+  }
+
+  .life p:not(.steps) .s {
+    height: 0.9rem;
+    border-radius: 2px;
+    background: var(--bg-2);
+  }
+
+  .life p:not(.steps) .s.on {
+    background: var(--text-faint);
+  }
+
+  .life p:not(.steps) .s.on.amber {
+    background: color-mix(in srgb, var(--amber) 60%, var(--bg-1));
+  }
+
+  .life p:not(.steps) .s.on.blue {
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+  }
+
+  /* -- level 3: steps beside what the run printed ---------------------------------------------- */
+  .steps-log {
+    margin: 0 !important;
+    padding: 0 !important;
+    list-style: none;
+    counter-reset: step;
+  }
+
+  .steps-log li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: start;
+    margin: 0 !important;
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--border);
+    counter-increment: step;
+  }
+
+  .steps-log li:first-child {
+    border-top: none;
+  }
+
+  .steps-log .what p {
+    margin: 0 0 var(--space-1) !important;
+    font-size: var(--text-sm) !important;
+    line-height: 1.55 !important;
+  }
+
+  .steps-log .card-title::before {
+    content: counter(step) ' · ';
+    color: var(--red);
+    font-family: var(--font-mono);
+  }
+
+  .said {
+    margin: 0 !important;
+    padding: var(--space-2) var(--space-3) !important;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-1);
+    color: var(--text-muted);
+    font-size: 0.68rem !important;
+    line-height: 1.6 !important;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .said.wide {
+    font-size: 0.7rem !important;
+  }
+
+  .mapped .m-row {
+    display: grid;
+    grid-template-columns: 15rem 1fr;
+    gap: var(--space-3);
+    align-items: center;
+    margin-bottom: 0.4rem;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  .mapped .m-bar {
+    display: flex;
+    height: 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .mapped .m-bar.map {
+    border-style: dashed;
+  }
+
+  .mapped i {
+    display: block;
+    background: color-mix(in srgb, var(--blue) 30%, var(--bg-1));
+  }
+
+  .mapped i.hd {
+    min-width: 3px;
+    background: color-mix(in srgb, var(--amber) 45%, var(--bg-1));
+  }
+
+  .mapped i.t {
+    min-width: 4px;
+    background: var(--red);
+  }
+
+  .mapped .m-note {
+    margin: var(--space-3) 0 0 !important;
+    font-size: var(--text-xs) !important;
+    line-height: 1.7 !important;
+    color: var(--text-muted);
+  }
+
+  .mapped .arrow {
+    color: var(--red);
+  }
+
+  .built li::marker {
+    font-family: var(--font-mono);
+  }
+
+  /* -- level 5: the twelve calls --------------------------------------------------------------- */
+  .calls {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.3rem;
+    margin-bottom: var(--space-3);
+  }
+
+  .calls .c {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-1);
+    font-size: 0.68rem;
+    line-height: 1.4;
+    color: var(--text-faint);
+  }
+
+  .calls .c .t {
+    color: var(--text);
+  }
+
+  .calls .c.built {
+    border-color: var(--red);
+  }
+
+  .calls .c.built .g {
+    color: var(--red-soft);
+  }
+
+  /* -- level 6: the builder -------------------------------------------------------------------- */
+  .builder {
+    margin: 0 !important;
+    padding: 0 !important;
+    list-style: none;
+    max-width: 36rem;
+    margin-inline: auto !important;
+  }
+
+  .builder li {
+    display: grid;
+    grid-template-columns: 4.5rem 9.5rem 1fr;
+    gap: var(--space-2);
+    margin: 0 !important;
+    padding: 0.2rem 0.6rem;
+    font-size: var(--text-xs) !important;
+    line-height: 1.5 !important;
+    border-left: 1px solid transparent;
+    border-right: 1px solid transparent;
+  }
+
+  .builder li.loop {
+    margin-left: 0 !important;
+    border-color: var(--red);
+    background: color-mix(in srgb, var(--red) 5%, transparent);
+  }
+
+  .builder li.loop.first {
+    border-top: 1px solid var(--red);
+    border-radius: 6px 6px 0 0;
+    margin-top: 0.25rem !important;
+  }
+
+  .builder li.loop.last {
+    border-bottom: 1px solid var(--red);
+    border-radius: 0 0 6px 6px;
+    margin-bottom: 0.25rem !important;
+  }
+
+  .builder .ln {
+    color: var(--text-faint);
+    text-align: right;
+  }
+
+  .builder .call {
+    color: var(--amber);
+  }
+
+  .builder .says {
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+  }
+
+  /* -- level 7: the three best scores ------------------------------------------------------------ */
+  .tops {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .tops .head {
+    margin: 0 0 var(--space-1) !important;
+    font-size: var(--text-xs) !important;
+    color: var(--text-faint);
+  }
+
+  .tops .row {
+    display: grid;
+    grid-template-columns: 4.6rem 1fr 2.8rem;
+    gap: 0.4rem;
+    align-items: center;
+    margin: 0 0 0.25rem !important;
+    padding: 0.15rem 0.3rem;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    font-size: var(--text-xs) !important;
+    line-height: 1.4 !important;
+    color: var(--text-muted);
+  }
+
+  .tops .row.took {
+    border-color: var(--red);
+    color: var(--text);
+  }
+
+  .tops .track {
+    display: block;
+    height: 0.6rem;
+    background: var(--bg-2);
+    border-radius: 2px;
+  }
+
+  .tops .bar {
+    display: block;
+    height: 100%;
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+    border-radius: 2px;
+  }
+
+  .tops .val {
+    text-align: right;
+  }
+
+  /* -- level 8: the server's threads --------------------------------------------------------------- */
+  .server {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 7rem minmax(0, 1.2fr);
+    gap: var(--space-3);
+    align-items: stretch;
+  }
+
+  .server .col {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-1);
+  }
+
+  .server .col.q {
+    justify-content: center;
+    background: none;
+    border-style: dashed;
+  }
+
+  .server .col.loop {
+    border-color: var(--red);
+  }
+
+  .server p {
+    margin: 0 !important;
+    font-size: var(--text-xs) !important;
+    line-height: 1.45 !important;
+  }
+
+  .server .col-name {
+    color: var(--text);
+    font-weight: 600;
+    margin-bottom: 0.2rem !important;
+  }
+
+  .server .b {
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-2);
+    color: var(--text-muted);
+  }
+
+  .server .b.late {
+    margin-top: auto !important;
+  }
+
+  .server .b.hot {
+    border-color: var(--red);
+    color: var(--text);
+  }
+
+  .server .b.q1,
+  .server .b.q2 {
+    text-align: center;
+    color: var(--text);
+  }
+
+  .server .arrow {
+    color: var(--red);
+  }
+
+  .server .again {
+    color: var(--text-faint);
+    text-align: center;
+  }
+
+  @media (max-width: 720px) {
+    .two,
+    .three,
+    .four,
+    .asks,
+    .tops,
+    .server,
+    .steps-log li {
+      grid-template-columns: 1fr;
+    }
+
+    .calls {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .bars p,
+    .bars.wide-name p {
+      grid-template-columns: 7rem 1fr 4.5rem;
+    }
+
+    .mapped .m-row {
+      grid-template-columns: 1fr;
+      gap: 0.2rem;
+    }
+
+    .life p {
+      grid-template-columns: 6.5rem repeat(12, minmax(0, 1fr));
+    }
+
+    .builder li {
+      grid-template-columns: 3.2rem 7.5rem 1fr;
+    }
+  }
+</style>

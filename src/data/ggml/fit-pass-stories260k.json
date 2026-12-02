@@ -1,0 +1,50 @@
+{
+ "source": "probes/ggml_fit_pass.cpp, \"Once upon a time\": for stories260K.gguf and a model of 270 million parameters, three executions loading without allocating and three loading for real",
+ "run": {
+  "parameters": "260 thousand",
+  "nodes": 164,
+  "said": {
+   "model": 1171200,
+   "context": 163840,
+   "compute": 20800
+  },
+  "scores": 2048,
+  "measure": {
+   "read_with_buffer": 58,
+   "read_with_address": 0,
+   "with_address": 0,
+   "own_kib": 660,
+   "file_kib": 1472
+  },
+  "real": {
+   "cache_buffers": 1,
+   "with_address_after_plan": 30,
+   "own_kib": 824,
+   "file_kib": 2716
+  },
+  "placed": 164
+ },
+ "large": {
+  "parameters": "270 million",
+  "nodes": 730,
+  "said": {
+   "model": 285018624,
+   "context": 4718592,
+   "compute": 5312480
+  },
+  "scores": 1048576,
+  "measure": {
+   "read_with_buffer": 272,
+   "read_with_address": 0,
+   "with_address": 0,
+   "own_kib": 44736,
+   "file_kib": 1456
+  },
+  "real": {
+   "cache_buffers": 2,
+   "with_address_after_plan": 108,
+   "own_kib": 49356,
+   "file_kib": 279884
+  }
+ }
+}

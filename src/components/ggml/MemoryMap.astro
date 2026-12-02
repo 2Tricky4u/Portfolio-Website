@@ -1,0 +1,176 @@
+---
+// Level 5 of "Inside ggml": the compute buffer of a real pass, over the whole pass.
+// Across: the 164 nodes of the first pass of the run, in the order computed. Down: the bytes of
+// the compute buffer. A rectangle is one tensor: it starts at the node that computes it and ends
+// at the last node that reads it, at the offset its header held (probes/ggml_trace.cpp).
+import '../../styles/gfig.css';
+import trace from '../../data/ggml/trace-stories260k.json';
+
+const pass = trace.passes[0];
+const size = pass.buffers.find((b) => b.role === 'compute')!.size;
+const nodes = pass.nodes;
+const N = nodes.length;
+
+const LEFT = 62;
+const TOP = 26;
+const COL = 5.3;
+const PRE = 4; // columns before node 0, for what is written before the pass
+const HEIGHT = 300;
+const S = HEIGHT / size;
+const WIDTH = LEFT + (N + PRE) * COL + 12;
+const x = (i: number) => LEFT + (i + PRE) * COL;
+
+interface Rect {
+  id: string;
+  name: string;
+  what: string;
+  from: number;
+  to: number;
+  off: number;
+  bytes: number;
+  cls: string;
+  reads: string;
+}
+
+const nameOf = new Map<string, string>([
+  ...nodes.map((n) => [`n${n.i}`, n.name.trim() || `node ${n.i}`] as [string, string]),
+  ...pass.leafs.map((l) => [l.id, l.name] as [string, string]),
+]);
+
+const rects: Rect[] = [
+  ...pass.leafs
+    .filter((l) => l.group === 'input')
+    .map((l) => ({
+      id: l.id, name: l.name, what: `an input · ${l.ne.join(' × ')} ${l.type}`, from: -PRE, to: Math.max(0, l.last), off: l.off ?? 0, bytes: l.nbytes, cls: 'input',
+      reads: 'written by llama.cpp before the pass starts',
+    })),
+  ...nodes
+    .filter((n) => n.own && n.buf === 'compute')
+    .map((n) => ({
+      id: `n${n.i}`, name: n.name.trim() || `node ${n.i}`, what: `${n.op} · ${n.ne.join(' × ')} ${n.type}`, from: n.i, to: n.last, off: n.off ?? 0, bytes: n.nbytes,
+      cls: n.inplace ? 'inplace' : 'data',
+      reads: `reads ${n.src.map((s) => nameOf.get(s) ?? s).join(', ')}${n.inplace ? ' · placed on the bytes of its input' : ''}${n.out ? ' · an output: kept to the end' : ''}`,
+    })),
+];
+const blocks = [...new Set(nodes.map((n) => String(n.group)))].map((g) => ({ g, from: nodes.find((n) => String(n.group) === g)!.i }));
+const num = (v: number) => v.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const ticks = [0, 4096, 8192, 12288, 16384, size];
+const first = rects.find((r) => r.name.startsWith('ffn_gate'))?.id ?? rects[0].id;
+---
+
+<figure class="gf mem" data-picker data-default={first} aria-label="The compute buffer of a real pass: which bytes hold which tensor, node after node">
+  <p class="legend">
+    <span><i class="data" />a result in bytes of its own</span>
+    <span><i class="inplace" />a result on the bytes of its input</span>
+    <span><i class="input" />an input, written before the pass</span>
+    <span>across: the {N} nodes, in order · down: the {num(size)} bytes of the buffer</span>
+  </p>
+  <p class="slide">the drawing is wider than this screen: slide it sideways</p>
+  <div class="stage">
+    <svg viewBox={`0 0 ${WIDTH} ${TOP + HEIGHT + 30}`} role="img" aria-label="Rectangles: one per tensor, from the node that computes it to the last node that reads it">
+      <rect class="lane" x={LEFT} y={TOP} width={(N + PRE) * COL} height={HEIGHT} />
+      {ticks.map((b) => (
+        <>
+          <text class="lbl end" x={LEFT - 6} y={TOP + b * S + 3.5}>{num(b)}</text>
+          <path class="grid" d={`M${LEFT},${TOP + b * S} L${LEFT + (N + PRE) * COL},${TOP + b * S}`} />
+        </>
+      ))}
+      {blocks.map((b) => (
+        <>
+          <path class="grid v" d={`M${x(b.from)},${TOP - 6} L${x(b.from)},${TOP + HEIGHT}`} />
+          <text class="lbl sm" x={x(b.from) + 3} y={TOP - 9}>{b.g === 'in' ? '' : b.g === 'out' ? 'end' : `block ${b.g}`}</text>
+        </>
+      ))}
+      {rects.map((r) => (
+        <rect
+          class={`r ${r.cls}`}
+          data-pick={r.id}
+          tabindex="0"
+          x={x(r.from)}
+          y={TOP + r.off * S}
+          width={Math.max(COL, (r.to - r.from + (r.cls === 'inplace' || r.to === r.from ? 1 : 0)) * COL)}
+          height={Math.max(1.5, r.bytes * S)}
+        />
+      ))}
+      <text class="lbl" x={LEFT} y={TOP + HEIGHT + 16}>node 0</text>
+      <text class="lbl end" x={LEFT + (N + PRE) * COL} y={TOP + HEIGHT + 16}>node {N - 1}</text>
+      <text class="lbl mid" x={LEFT + ((N + PRE) * COL) / 2} y={TOP + HEIGHT + 16}>the pass, in the order computed →</text>
+    </svg>
+  </div>
+  <div class="detail" aria-live="polite">
+    {
+      rects.map((r) => (
+        <div data-detail={r.id} hidden={r.id !== first}>
+          <p>
+            <span class="name">{r.name}</span>
+            <span class="facts"> {r.what}</span>
+          </p>
+          <p>
+            Bytes {num(r.off)} to {num(r.off + r.bytes - 1)} of the buffer ({num(r.bytes)} bytes), {r.from < 0 ? `from before the pass to node ${r.to}` : r.to === r.from ? `at node ${r.from} only` : `from node ${r.from} to node ${r.to}`}.
+          </p>
+          <p class="facts">{r.reads}</p>
+        </div>
+      ))
+    }
+  </div>
+  <figcaption><slot /></figcaption>
+</figure>
+
+<script>
+  import '../../scripts/picker.ts';
+</script>
+
+<style>
+  .mem svg {
+    min-width: 760px;
+  }
+
+  .grid {
+    stroke: var(--border);
+    stroke-width: 0.6;
+    fill: none;
+  }
+
+  .grid.v {
+    stroke-dasharray: 2 3;
+  }
+
+  .sm {
+    font-size: 9px;
+  }
+
+  .r {
+    stroke: var(--bg-0);
+    stroke-width: 0.6;
+    cursor: pointer;
+  }
+
+  .r.data,
+  .legend i.data {
+    fill: var(--gf-data);
+    background: var(--gf-data);
+  }
+
+  .r.inplace,
+  .legend i.inplace {
+    fill: color-mix(in srgb, var(--blue) 30%, var(--bg-1));
+    background: color-mix(in srgb, var(--blue) 30%, var(--bg-1));
+    stroke: var(--gf-data);
+    border-color: var(--gf-data);
+  }
+
+  .r.input,
+  .legend i.input {
+    fill: var(--gf-weight-soft);
+    background: var(--gf-weight-soft);
+    stroke: var(--gf-weight);
+    border-color: var(--gf-weight);
+  }
+
+  .r.on,
+  .r:focus-visible {
+    stroke: var(--red);
+    stroke-width: 1.6;
+    outline: none;
+  }
+</style>

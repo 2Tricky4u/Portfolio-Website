@@ -1,0 +1,226 @@
+{
+ "source": "probes/ggml_sched_causes.cpp on stories260K.gguf, \"Once upon a time\", with a copy of ggml's base library built with the scheduler's notes on (probes/sched_causes_patch.py); three executions of each run (the same, byte for byte)",
+ "rules": {
+  "u": "usr",
+  "b": "1.dst",
+  "i": "1.inp",
+  "w": "1.wgt",
+  "n": "2.sup",
+  "v": "4.vsrc"
+ },
+ "runs": {
+  "laptop": {
+   "what": "this laptop: one backend",
+   "nodes": 164,
+   "leafs": 68,
+   "splits": 1,
+   "backends": 1,
+   "node_dev": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+   "node_rule": "wwnnuwwvnwvwvnvbvbvvbbbbnvwnuwwwnwnuwwvnwvwvnvbvbvvbbbbnvwnuwwwnwnuwwvnwvwvnvbvbvvbbbbnvwnuwwwnwnuwwvnwvwvnvbvbvvbbbbnvwnuwwwnwnuwwvnwvwvnvbvbvvbbbbnvwnnnuwwwnwnnww",
+   "leaf_dev": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+   "leaf_rule": "biiiiibbibbibibibbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbibbb",
+   "leaf_what": "wiiiiiwwiwwiciciwwwwwwwwwccwwwwwwwwwccwwwwwwwwwccwwwwwwwwwccwwwwiwww",
+   "pinned": [
+    "norm-0",
+    "norm-1",
+    "norm-2",
+    "norm-3",
+    "norm-4"
+   ],
+   "pinned_ops": [
+    "RMS_NORM"
+   ],
+   "counts": {
+    "u": [
+     0,
+     10
+    ],
+    "b": [
+     58,
+     30
+    ],
+    "i": [
+     10,
+     0
+    ],
+    "w": [
+     0,
+     49
+    ],
+    "n": [
+     0,
+     35
+    ],
+    "v": [
+     0,
+     40
+    ]
+   },
+   "on": {
+    "processor": 164,
+    "card": 0
+   }
+  },
+  "none": {
+   "what": "the machine with a card, nothing on the card",
+   "nodes": 164,
+   "leafs": 68,
+   "splits": 1,
+   "backends": 2,
+   "node_dev": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+   "node_rule": "wwnnuwwvnwvwvnvbvbvvbbbbnvwnuwwwnwnuwwvnwvwvnvbvbvvbbbbnvwnuwwwnwnuwwvnwvwvnvbvbvvbbbbnvwnuwwwnwnuwwvnwvwvnvbvbvvbbbbnvwnuwwwnwnuwwvnwvwvnvbvbvvbbbbnvwnnnuwwwnwnnww",
+   "leaf_dev": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+   "leaf_rule": "biiiiibbibbibibibbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbibbb",
+   "leaf_what": "wiiiiiwwiwwiciciwwwwwwwwwccwwwwwwwwwccwwwwwwwwwccwwwwwwwwwccwwwwiwww",
+   "pinned": [
+    "norm-0",
+    "norm-1",
+    "norm-2",
+    "norm-3",
+    "norm-4"
+   ],
+   "pinned_ops": [
+    "RMS_NORM"
+   ],
+   "counts": {
+    "u": [
+     0,
+     10
+    ],
+    "b": [
+     58,
+     30
+    ],
+    "i": [
+     10,
+     0
+    ],
+    "w": [
+     0,
+     49
+    ],
+    "n": [
+     0,
+     35
+    ],
+    "v": [
+     0,
+     40
+    ]
+   },
+   "on": {
+    "processor": 164,
+    "card": 0
+   }
+  },
+  "part": {
+   "what": "the machine with a card, the last two blocks and the output on the card",
+   "nodes": 189,
+   "leafs": 68,
+   "splits": 2,
+   "backends": 2,
+   "node_dev": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "node_rule": "wwnnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnuwwwnwnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnuwwwnwnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnuwwwnwnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnuwwwnwnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnnnuwwwnwnnww",
+   "leaf_dev": "ppppppppppppppppppppppppppppppppppppppcpppppccccccccccccccccccccpccc",
+   "leaf_rule": "biiiiibbibbibibibbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbibbb",
+   "leaf_what": "wiiiiiwwiwwiciciwwwwwwwwwccwwwwwwwwwccwwwwwwwwwccwwwwwwwwwccwwwwiwww",
+   "pinned": [
+    "norm-0",
+    "norm-1",
+    "norm-2",
+    "norm-3",
+    "norm-4"
+   ],
+   "pinned_ops": [
+    "RMS_NORM"
+   ],
+   "counts": {
+    "u": [
+     0,
+     10
+    ],
+    "b": [
+     58,
+     35
+    ],
+    "i": [
+     10,
+     0
+    ],
+    "w": [
+     0,
+     49
+    ],
+    "n": [
+     0,
+     55
+    ],
+    "v": [
+     0,
+     40
+    ]
+   },
+   "on": {
+    "processor": 111,
+    "card": 78
+   },
+   "cut": {
+    "at": 111,
+    "name": "l_out-2",
+    "op": "ADD"
+   }
+  },
+  "all": {
+   "what": "the machine with a card, everything on the card",
+   "nodes": 189,
+   "leafs": 68,
+   "splits": 2,
+   "backends": 2,
+   "node_dev": "ppccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "node_rule": "wwnnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnuwwwnwnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnuwwwnwnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnuwwwnwnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnuwwwnwnuwwvnwvwvnvbvbbbbnbbvvnnnvnwnnnuwwwnwnnww",
+   "leaf_dev": "ppppppccpccpcpcpccccccccccccccccccccccccccccccccccccccccccccccccpccc",
+   "leaf_rule": "biiiiibbibbibibibbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbibbb",
+   "leaf_what": "wiiiiiwwiwwiciciwwwwwwwwwccwwwwwwwwwccwwwwwwwwwccwwwwwwwwwccwwwwiwww",
+   "pinned": [
+    "norm-0",
+    "norm-1",
+    "norm-2",
+    "norm-3",
+    "norm-4"
+   ],
+   "pinned_ops": [
+    "RMS_NORM"
+   ],
+   "counts": {
+    "u": [
+     0,
+     10
+    ],
+    "b": [
+     58,
+     35
+    ],
+    "i": [
+     10,
+     0
+    ],
+    "w": [
+     0,
+     49
+    ],
+    "n": [
+     0,
+     55
+    ],
+    "v": [
+     0,
+     40
+    ]
+   },
+   "on": {
+    "processor": 2,
+    "card": 187
+   }
+  }
+ }
+}

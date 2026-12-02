@@ -1,0 +1,233 @@
+---
+// Level 2 of "Inside ggml": how a graph comes to exist.
+// Left, the context filling with headers. Middle, the same headers drawn as a graph (an arrow is
+// one entry of `src`). Right, the two lists that ggml_build_forward_expand fills.
+// The orders shown are the real ones: nodes and leafs as ggml_graph_print listed them
+// (src/data/ggml/hello.json).
+import Steps, { type Step } from './Steps.astro';
+import hello from '../../data/ggml/hello.json';
+
+const H = hello.tensor_overhead;
+const NODES = hello.graph_built.nodes.map((t) => t.name);
+const LEAFS = hello.graph_print.slice(hello.graph_print.findIndex((l) => l.startsWith('n_leafs')) + 1).filter((l) => l.includes('NONE')).map((l) => l.trim().split(/\s+/).pop()!);
+const op = (name: string) => hello.graph_built.nodes.find((t) => t.name === name)?.op.toLowerCase() ?? '';
+const shapeOf = (name: string) => {
+  const t = [...hello.graph_built.nodes, ...hello.graph_built.leafs].find((x) => x.name === name)!;
+  return t.ne.slice(0, Math.max(1, t.n_dims)).join(' × ');
+};
+
+// the drawing of the graph: left to right, in the order of computation
+const X0 = 276;
+const POS: Record<string, { x: number; y: number; from: number; leaf?: boolean; other?: boolean }> = {
+  W1: { x: X0, y: 86, from: 1, leaf: true, other: true },
+  x: { x: X0, y: 206, from: 0, leaf: true },
+  h: { x: X0 + 76, y: 146, from: 1 },
+  b1: { x: X0 + 114, y: 236, from: 2, leaf: true, other: true },
+  a: { x: X0 + 152, y: 146, from: 2 },
+  r: { x: X0 + 228, y: 146, from: 2 },
+  W2: { x: X0 + 266, y: 50, from: 2, leaf: true, other: true },
+  o: { x: X0 + 304, y: 146, from: 2 },
+  p: { x: X0 + 380, y: 146, from: 2 },
+};
+const BW = 52;
+const BH = 34;
+// an edge, and the step of the walk at which it is followed
+const EDGES: { from: string; to: string; appear: number; walk: number }[] = [
+  { from: 'W1', to: 'h', appear: 1, walk: 4 },
+  { from: 'x', to: 'h', appear: 1, walk: 4 },
+  { from: 'h', to: 'a', appear: 2, walk: 4 },
+  { from: 'b1', to: 'a', appear: 2, walk: 5 },
+  { from: 'a', to: 'r', appear: 2, walk: 4 },
+  { from: 'W2', to: 'o', appear: 2, walk: 3 },
+  { from: 'r', to: 'o', appear: 2, walk: 4 },
+  { from: 'o', to: 'p', appear: 2, walk: 3 },
+];
+const edgePath = (e: { from: string; to: string }) => {
+  const a = POS[e.from];
+  const b = POS[e.to];
+  if (Math.abs(a.y - b.y) < 4) return `M${a.x + BW},${a.y + BH / 2} L${b.x - 3},${b.y + BH / 2}`;
+  const down = a.y < b.y;
+  return `M${a.x + BW / 2},${down ? a.y + BH : a.y} L${a.x + BW / 2},${b.y + BH / 2} L${b.x - 3},${b.y + BH / 2}`;
+};
+// at which step of the walk a tensor is put in its list
+const LISTED: Record<string, number> = { W2: 3, W1: 4, x: 4, h: 4, b1: 5, a: 5, r: 5, o: 5, p: 5 };
+// which tensors each step is about
+const LIT: Record<string, string> = { x: '0', W1: '1', h: '1', b1: '2', a: '2', r: '2', W2: '2 3', o: '2 3', p: '2 3' };
+
+// the pool on the left: objects in the order they were written
+const POOL = [
+  { name: 'x', from: 0, size: H },
+  { name: 'h', from: 1, size: H },
+  { name: 'a', from: 2, size: H },
+  { name: 'r', from: 2, size: H },
+  { name: 'o', from: 2, size: H },
+  { name: 'p', from: 2, size: H },
+  { name: 'graph', from: 2, size: hello.graph_ctx.graph_overhead },
+];
+const LX = 734;
+
+const STEPS: Step[] = [
+  {
+    name: 'an input',
+    where: 'x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 4, 2)',
+    title: 'One header, with no operation',
+    text: `The context is a block of memory with a mark where the free part starts. Creating a tensor writes a header at the mark and moves the mark: ${H} bytes further. x has a type and a shape, no operation and no inputs. It is a tensor that will be given, not computed.`,
+  },
+  {
+    name: 'an operation',
+    where: 'h = ggml_mul_mat(ctx, W1, x)',
+    title: 'A call that computes nothing',
+    text: `\`ggml_mul_mat\` checks that the two shapes fit (W1 has 4 columns, x has 4 rows), works out the shape of the result (${shapeOf('h')}), writes a header for it, and records in that header the operation and the two headers it reads. That is all. No number of W1 or x is touched, and h has nowhere to put numbers anyway. W1 is in another context: a header may point to headers anywhere.`,
+  },
+  {
+    name: 'four more',
+    where: 'ggml_add, ggml_relu, ggml_mul_mat, ggml_soft_max, ggml_new_graph_custom',
+    title: 'The whole computation, written down as headers',
+    text: `Each call is the same again: one header, pointing back at its inputs. After five calls the context holds six headers and the computation exists as a chain of pointers, from p back to the weights and to x. The last object written is of another kind: an empty graph, ${hello.graph_ctx.graph_overhead} bytes of lists for now holding nothing.`,
+  },
+  {
+    name: 'from the result',
+    where: 'ggml_build_forward_expand(gf, p) → ggml_visit_parents_graph',
+    title: 'Start at what is wanted, and go to its inputs first',
+    text: `The program names the tensor it wants: p. The walk does not list p yet. A tensor may only be listed after everything it reads, so the walk first goes to p's input o, and to o's first input, W2. W2 reads nothing and has no operation: it is put in the list of leafs, the tensors that are given.`,
+  },
+  {
+    name: 'the other side',
+    where: 'ggml_visit_parents_graph, one call inside another',
+    title: 'Down to the bottom, then the first node',
+    text: `o's second input is r, which reads a, which reads h, which reads W1 and x. Those two are leafs. Now everything h reads is listed, so h can be: it has an operation, so it goes in the list of nodes, at index 0. The order of that list is the order in which the nodes will be computed.`,
+  },
+  {
+    name: 'back up',
+    where: 'cgraph->nodes[cgraph->n_nodes++] = node',
+    title: 'Each tensor after its inputs',
+    text: `The walk returns the way it came. a still needs b1 (a leaf), then a is listed, then r, o and p. The result is ${NODES.length} nodes in the order ${NODES.join(', ')} and ${LEAFS.length} leafs in the order ${LEAFS.join(', ')}. The graph holds pointers to headers, nothing else: no number, no size in bytes, no device.`,
+  },
+  {
+    name: 'who reads what',
+    where: 'cgraph->use_counts, cgraph->visited_hash_set',
+    title: 'One more thing is counted on the way',
+    text: `Each time the walk follows an arrow it adds one to a counter of the tensor the arrow comes from: how many tensors read it. Here every count is 1. A table of the headers already seen keeps a tensor that is read twice from being listed twice. A backend uses the counts to see whether a result has a single reader, and can then compute the two nodes as one. The allocator of level 5 needs the same number and counts it again for itself.`,
+  },
+];
+---
+
+<Steps steps={STEPS} label="How the graph of the small program is built, call by call" interval={8500}>
+  <svg viewBox="0 0 960 330" role="img" aria-label="Left, the context filling with headers. Middle, the headers as a graph. Right, the lists of nodes and leafs filling.">
+    <defs>
+      <marker id="gfb-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L10,5 L0,9 Z" class="head" /></marker>
+      <marker id="gfb-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L10,5 L0,9 Z" class="head hot" /></marker>
+    </defs>
+
+    <rect class="lane" x="8" y="8" width="236" height="314" rx="6" />
+    <text class="lbl" x="18" y="24">THE CONTEXT OF THE GRAPH</text>
+    <rect class="lane" x="258" y="8" width="454" height="314" rx="6" />
+    <text class="lbl" x="268" y="24">THE HEADERS, AS A GRAPH · an arrow is one entry of src</text>
+    <rect class="lane" x="726" y="8" width="226" height="314" rx="6" />
+    <text class="lbl" x={LX} y="24">THE GRAPH: TWO LISTS</text>
+
+    <!-- the pool -->
+    {
+      POOL.map((o, i) => (
+        <g class="box appear" data-from={o.from} data-at={o.from === 2 ? '2' : String(o.from)}>
+          <rect x="18" y={38 + i * 36} width="130" height="30" rx="3" />
+          <text class="t" x="26" y={57 + i * 36}>{o.name}</text>
+          <text class="lbl end sm" x="142" y={57 + i * 36}>{o.size} bytes</text>
+        </g>
+      ))
+    }
+    <g class="mark" data-mover data-path={`0:0,${38 + 1 * 36 - 3} 1:0,${38 + 2 * 36 - 3} 2:0,${38 + 7 * 36 - 3}`}>
+      <path class="wire hot shown" d="M18,0 L236,0" />
+      <text class="hi sm" x="154" y="12">free from here</text>
+    </g>
+
+    <!-- the edges -->
+    {
+      EDGES.map((e) => (
+        <>
+          <path class="wire appear" d={edgePath(e)} data-from={e.appear} marker-end="url(#gfb-a)" />
+          <path class="wire hot appear" d={edgePath(e)} data-from={e.walk} data-until={e.walk} marker-end="url(#gfb-r)" />
+        </>
+      ))
+    }
+
+    <!-- the tensors -->
+    {
+      Object.entries(POS).map(([name, pos]) => (
+        <g class:list={['box', 'appear', { leaf: pos.leaf, other: pos.other }]} data-from={pos.from} data-at={`${LIT[name]} ${LISTED[name]}`}>
+          <rect x={pos.x} y={pos.y} width={BW} height={BH} rx="4" />
+          <text class="t mid" x={pos.x + BW / 2} y={pos.y + 15}>{name}</text>
+          <text class="lbl mid sm" x={pos.x + BW / 2} y={pos.y + 27}>{pos.leaf ? shapeOf(name) : op(name)}</text>
+          <g class="appear" data-from="6">
+            <circle class="cnt" cx={pos.x + BW} cy={pos.y} r="7.5" />
+            <text class="val" x={pos.x + BW} y={pos.y + 3.5}>{name === 'p' ? 0 : 1}</text>
+          </g>
+        </g>
+      ))
+    }
+    <text class="am sm" x={X0} y="298">dashed amber: a header that lives in the other context (a weight)</text>
+    <text class="lbl sm appear" x={X0} y="312" data-from="6">in a circle: how many tensors read this one</text>
+
+    <!-- the lists -->
+    <text class="lbl" x={LX} y="48">nodes · computed, in this order</text>
+    {
+      NODES.map((name, i) => (
+        <g class="box" data-at={String(LISTED[name])}>
+          <rect x={LX + i * 42} y="56" width="38" height="28" rx="3" />
+          <text class="idx" x={LX + i * 42 + 19} y="96">{i}</text>
+          <text class="t mid appear" x={LX + i * 42 + 19} y="75" data-from={LISTED[name]}>{name}</text>
+        </g>
+      ))
+    }
+    <text class="lbl" x={LX} y="130">leafs · given, not computed</text>
+    {
+      LEAFS.map((name, i) => (
+        <g class="box" data-at={String(LISTED[name])}>
+          <rect x={LX + i * 42} y="138" width="38" height="28" rx="3" />
+          <text class="idx" x={LX + i * 42 + 19} y="178">{i}</text>
+          <text class="t mid appear" x={LX + i * 42 + 19} y="157" data-from={LISTED[name]}>{name}</text>
+        </g>
+      ))
+    }
+    <g class="appear" data-from="5">
+      <text class="lbl" x={LX} y="214">what ggml prints for it:</text>
+      <text class="pr" x={LX} y="230">n_nodes = {NODES.length}</text>
+      <text class="pr" x={LX} y="243">{hello.graph_print.filter((l) => /MUL_MAT|ADD|UNARY|SOFT_MAX/.test(l)).map((l) => l.trim().split(/\s+/).pop()).join(' ')}</text>
+      <text class="pr" x={LX} y="260">n_leafs = {LEAFS.length}</text>
+      <text class="pr" x={LX} y="273">{LEAFS.join(' ')}</text>
+    </g>
+    <text class="lbl sm appear" x={LX} y="300" data-from="5">relu is one of the operations</text>
+    <text class="lbl sm appear" x={LX} y="312" data-from="5">ggml files under UNARY</text>
+  </svg>
+  <Fragment slot="caption"><slot /></Fragment>
+</Steps>
+
+<style>
+  .sm {
+    font-size: 9px;
+  }
+
+  .box.other > rect {
+    stroke: var(--amber);
+    stroke-dasharray: 3 2;
+  }
+
+  .cnt {
+    fill: var(--bg-0);
+    stroke: var(--blue);
+  }
+
+  .pr {
+    font-size: 9.5px;
+    fill: var(--text);
+  }
+
+  .mark {
+    opacity: 0;
+    transition: transform 0.6s ease, opacity 0.4s ease;
+  }
+
+  .mark.shown {
+    opacity: 1;
+  }
+</style>

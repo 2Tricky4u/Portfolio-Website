@@ -1,0 +1,194 @@
+---
+// Level 5 of "Inside ggml": the graph allocator at work on the small program.
+// Left, the tensors in the order of the graph and what the allocator decides for each.
+// Right, the compute buffer, one cell per number: what it really held after each node ran
+// (the snapshots of probes/ggml_hello.c, src/data/ggml/hello.json).
+import Steps, { type Step } from './Steps.astro';
+import hello from '../../data/ggml/hello.json';
+
+const placed = [...hello.graph_placed.nodes, ...hello.graph_placed.leafs];
+const at = (name: string) => placed.find((t) => t.name === name)!;
+const align = hello.compute_buffer.alignment;
+const pad = (bytes: number) => Math.ceil(bytes / align) * align;
+const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/^0/, ''));
+const size = hello.compute_buffer.size;
+
+const ROWS = [
+  { name: 'x', what: 'input', decide: 'given, and without bytes yet: placed first', step: 0 },
+  { name: 'h', what: 'mul_mat', decide: 'a new place', step: 1 },
+  { name: 'a', what: 'add', decide: 'the place of h', step: 2 },
+  { name: 'r', what: 'relu', decide: 'the place of a', step: 3 },
+  { name: 'o', what: 'mul_mat', decide: 'the best free block: where x was', step: 4 },
+  { name: 'p', what: 'soft_max', decide: 'the place of o, and kept: it is the output', step: 5 },
+];
+
+// what each range of cells is at each step: [first cell, cells, class, label]
+type Range = [number, number, 'data' | 'free' | 'pad' | 'held', string];
+const STATE: Range[][] = [
+  [[0, 8, 'data', 'x'], [8, 8, 'free', 'never used yet']],
+  [[0, 8, 'free', 'free: x has no reader left'], [8, 6, 'data', 'h'], [14, 2, 'pad', '']],
+  [[0, 8, 'free', 'free'], [8, 6, 'data', 'a'], [14, 2, 'pad', '']],
+  [[0, 8, 'free', 'free'], [8, 6, 'data', 'r'], [14, 2, 'pad', '']],
+  [[0, 4, 'data', 'o'], [4, 4, 'pad', ''], [8, 6, 'held', 'r, until o has run'], [14, 2, 'pad', '']],
+  [[0, 4, 'data', 'p'], [4, 4, 'pad', ''], [8, 8, 'free', 'free: r has no reader left']],
+];
+const CELL = 34;
+const BX = 392;
+const BY = 104;
+const cx = (i: number) => BX + i * CELL;
+
+const STEPS: Step[] = [
+  {
+    name: 'the input',
+    where: 'ggml_gallocr_alloc_graph_impl: "allocate leafs"',
+    title: 'What is given comes first',
+    text: `The allocator goes through the nodes in the order of the graph, without running anything. Before that it places the leafs that have no bytes yet. The three weights have theirs and are skipped; x is the only one left. It needs ${at('x').nbytes} bytes and gets the start of the buffer. The cells show the buffer once the program has copied x in.`,
+  },
+  {
+    name: 'h',
+    where: 'ggml_gallocr_allocate_node → ggml_dyn_tallocr_alloc',
+    title: 'A new place, and one given back',
+    text: `h is a matrix product: its result cannot be written over its own inputs while they are being read, so it needs bytes of its own. It gets ${pad(at('h').nbytes)} bytes at offset ${at('h').offset}: ${at('h').nbytes} for its six numbers, rounded up to a multiple of ${align}. Then the allocator looks at what h reads. x had one reader, and that reader is now placed: the bytes of x go back on the list of free blocks.`,
+  },
+  {
+    name: 'a',
+    where: 'ggml_op_can_inplace(GGML_OP_ADD), ggml_are_same_layout',
+    title: 'Some operations may write over their input',
+    text: `An addition reads one element and writes one element at the same position, so it can write its result where its input was. The allocator allows it when three things hold: the operation is on a short list (add, multiply, scale, the RMS normalisation, soft-max and a few others), the input has the same shape and type, and nothing else reads that input. All three hold for h. a gets the address of h, and h is never freed: its bytes simply have a new name.`,
+  },
+  {
+    name: 'r',
+    where: 'ggml_gallocr_allocate_node: "try to reuse a parent\'s buffer (inplace)"',
+    title: 'The same again',
+    text: `relu is on the list too, and a has one reader. r takes the address of a. Three tensors of the graph now point at the same ${at('h').nbytes} bytes. That is safe only because each is read for the last time before the next is written, which is exactly what the counts of readers say.`,
+  },
+  {
+    name: 'o',
+    where: 'ggml_dyn_tallocr_alloc: "find the best fitting free block"',
+    title: 'The smallest free block that fits',
+    text: `o is a matrix product again: it needs its own ${pad(at('o').nbytes)} bytes. The allocator looks through the free blocks for the smallest one that is large enough, and the block x gave back fits exactly. o goes to offset ${at('o').offset}. The run shows the consequence: o's four numbers are written over the first four numbers of x, and the other four of x are still there, stale. When o has run, r has no reader left and its block is freed.`,
+  },
+  {
+    name: 'p',
+    where: 'ggml_gallocr_free_node: "graph outputs are never freed"',
+    title: 'The answer stays',
+    text: `soft-max may work in place, so p takes the address of o. p is flagged as an output of the graph: its bytes are never given back, so that the program can read them after the run. The highest byte ever used is ${size}: that is the size of the compute buffer, for six tensors that add up to ${ROWS.reduce((s, r) => s + pad(at(r.name).nbytes), 0)} bytes.`,
+  },
+];
+---
+
+<Steps steps={STEPS} label="The graph allocator placing the six tensors of the small program" interval={8500}>
+  <svg viewBox="0 0 960 300" role="img" aria-label="Left, the tensors and the decision taken for each. Right, the 64 bytes of the compute buffer after each node ran.">
+    <rect class="lane" x="8" y="8" width="356" height="284" rx="6" />
+    <text class="lbl" x="18" y="24">THE GRAPH, IN ORDER · what the allocator decides</text>
+    <rect class="lane" x="378" y="8" width="574" height="284" rx="6" />
+    <text class="lbl" x="388" y="24">THE COMPUTE BUFFER · {size} bytes · one cell = 4 bytes = one number</text>
+
+    {
+      ROWS.map((r, i) => (
+        <g class="box" data-at={String(r.step)}>
+          <rect x="18" y={38 + i * 41} width="336" height="35" rx="4" />
+          <text class="t" x="28" y={53 + i * 41}>{r.name}</text>
+          <text class="lbl" x="44" y={53 + i * 41}>{r.what} · {at(r.name).nbytes} → {pad(at(r.name).nbytes)} bytes</text>
+          <text class="bl end appear" x="346" y={53 + i * 41} data-from={r.step}>+{at(r.name).offset}</text>
+          <text class="hi sm appear" x="28" y={66 + i * 41} data-from={r.step}>{r.decide}</text>
+        </g>
+      ))
+    }
+
+    <!-- byte ruler -->
+    {[0, 16, 32, 48, 64].map((b) => <text class="idx" x={BX + (b / 4) * CELL} y={BY - 34}>{b}</text>)}
+    <text class="lbl" x={BX + 16 * CELL + 6} y={BY - 34} />
+    <path class="wire" d={`M${BX},${BY - 28} L${BX + 16 * CELL},${BY - 28}`} />
+
+    {
+      STATE.map((ranges, k) => (
+        <g class="appear" data-from={k} data-until={k}>
+          {
+            ranges.map(([from, count, cls, label]) => (
+              <>
+                {Array.from({ length: count }, (_, j) => <rect class={cls === 'held' ? 'data held' : cls} x={cx(from + j)} y={BY} width={CELL} height={CELL} />)}
+                {label && <rect class={`band ${cls}`} x={cx(from)} y={BY - 22} width={count * CELL} height="16" rx="2" />}
+                {label && <text class={`mid ${cls === 'data' ? 'bandt' : 'lbl'}`} x={cx(from) + (count * CELL) / 2} y={BY - 10}>{label}</text>}
+              </>
+            ))
+          }
+          {hello.steps[k].buffer.map((v, i) => {
+            const range = ranges.find(([from, count]) => i >= from && i < from + count)!;
+            const cls = range[2] === 'data' ? 'live' : range[2] === 'held' ? 'heldv' : 'stale';
+            const never = k === 0 && i >= 8;
+            return never ? null : <text class={`val ${cls}`} x={cx(i) + CELL / 2} y={BY + 21}>{fmt(v)}</text>;
+          })}
+        </g>
+      ))
+    }
+
+    <!-- what is free -->
+    <text class="lbl" x={BX} y={BY + 62}>free blocks, in the allocator's list:</text>
+    {
+      [
+        'from byte 32 on: nothing used yet',
+        'bytes 0 to 31, and from byte 64 on',
+        'bytes 0 to 31, and from byte 64 on',
+        'bytes 0 to 31, and from byte 64 on',
+        'from byte 64 on · then, once o has run, bytes 32 to 63',
+        'bytes 32 to 63, and from byte 64 on',
+      ].map((text, k) => (
+        <text class="hi appear" x={BX} y={BY + 78} data-from={k} data-until={k}>{text}</text>
+      ))
+    }
+    <text class="lbl" x={BX} y={BY + 104}>highest byte ever used:</text>
+    {[32, 64, 64, 64, 64, 64].map((v, k) => <text class="bl appear" x={BX + 150} y={BY + 104} data-from={k} data-until={k}>{v}</text>)}
+    <text class="lbl sm" x={BX} y={BY + 124}>a number on blue belongs to a tensor that is still needed</text>
+    <text class="lbl sm" x={BX} y={BY + 136}>a faint number is left over: nobody will read it again</text>
+  </svg>
+  <Fragment slot="caption"><slot /></Fragment>
+</Steps>
+
+<style>
+  .sm {
+    font-size: 9.2px;
+  }
+
+  rect.band {
+    stroke: none;
+  }
+
+  rect.band.data {
+    fill: var(--gf-data);
+  }
+
+  rect.band.held {
+    fill: var(--gf-data-soft);
+  }
+
+  rect.band.free,
+  rect.band.pad {
+    fill: none;
+  }
+
+  .bandt {
+    fill: var(--bg-0);
+    font-weight: 600;
+  }
+
+  rect.held {
+    fill: var(--gf-data-soft);
+  }
+
+  .val.live {
+    fill: var(--bg-0);
+    font-weight: 600;
+    font-size: 10.5px;
+  }
+
+  .val.heldv {
+    fill: var(--text);
+    font-size: 10.5px;
+  }
+
+  .val.stale {
+    fill: var(--text-faint);
+    font-size: 10px;
+  }
+</style>

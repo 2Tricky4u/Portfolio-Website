@@ -1,0 +1,74 @@
+---
+// The shell of a step-through figure of the "Inside ggml" page: the strip of step names, the
+// drawing (the default slot, an <svg> whose parts carry data-at / data-from / data-until, see
+// src/scripts/stepper.ts), the text of the current step, the controls and a caption.
+import '../../styles/gfig.css';
+
+export interface Step {
+  name: string;
+  /** where this happens in the source, or the line of the program that does it */
+  where?: string;
+  title: string;
+  text: string;
+}
+
+interface Props {
+  steps: Step[];
+  label: string;
+  interval?: number;
+  class?: string;
+}
+
+const { steps, label, interval = 7000, class: cls = '' } = Astro.props;
+
+// `names` between backticks become <code>
+const prose = (text: string) => text.split('`').map((part, i) => (i % 2 === 1 ? `<code>${part.replace(/</g, '&lt;')}</code>` : part.replace(/</g, '&lt;'))).join('');
+---
+
+<figure class:list={['gf', cls]} data-stepper data-interval={interval} tabindex="0" aria-label={label}>
+  <ol class="strip" aria-label="Steps">
+    {
+      steps.map((s, i) => (
+        <li>
+          <button type="button" data-go={i}>
+            <span class="num">{i + 1}</span>
+            <span class="nm">{s.name}</span>
+          </button>
+        </li>
+      ))
+    }
+  </ol>
+
+  <p class="slide">the drawing is wider than this screen: slide it sideways</p>
+  <div class="stage">
+    <slot />
+  </div>
+
+  <div class="say" aria-live="polite">
+    {
+      steps.map((s, i) => (
+        <div data-step={i} hidden={i > 0}>
+          <p class="head">
+            <span class="n">step {i + 1} of {steps.length}</span>
+            <strong>{s.title}</strong>
+          </p>
+          {s.where && <p class="where">{s.where}</p>}
+          <p set:html={prose(s.text)} />
+        </div>
+      ))
+    }
+  </div>
+
+  <div class="controls">
+    <button type="button" data-prev aria-label="Previous step">← back</button>
+    <button type="button" data-play aria-pressed="false"><span class="when-off">▶ play</span><span class="when-on">❚❚ pause</span></button>
+    <button type="button" data-next aria-label="Next step">next →</button>
+    <span data-count></span>
+    <span class="hint">or use the arrow keys</span>
+  </div>
+  <figcaption><slot name="caption" /></figcaption>
+</figure>
+
+<script>
+  import '../../scripts/stepper.ts';
+</script>

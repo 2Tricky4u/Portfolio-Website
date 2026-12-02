@@ -1,0 +1,415 @@
+/* The figures of the "Inside ggml" page: one look for all of them, the one of the step-through
+   figures of "Inside llama.cpp". Everything is under .gf so that nothing leaks into the page.
+   Colours follow the page: data that exists is the blue mix, weights are amber, a thing that is
+   only planned is dashed, red means "look here" and nothing else. */
+
+.gf {
+  margin: var(--space-5) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-0);
+  --gf-data: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+  --gf-data-soft: color-mix(in srgb, var(--blue) 22%, var(--bg-1));
+  --gf-weight: color-mix(in srgb, var(--amber) 55%, var(--bg-1));
+  --gf-weight-soft: color-mix(in srgb, var(--amber) 16%, var(--bg-1));
+  --gf-cache: color-mix(in srgb, var(--violet) 55%, var(--bg-1));
+  --gf-cache-soft: color-mix(in srgb, var(--violet) 18%, var(--bg-1));
+}
+
+.gf:focus-visible {
+  outline: 1px solid var(--border);
+}
+
+.gf .strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0 0 var(--space-3) !important;
+  padding: 0 !important;
+  list-style: none;
+}
+
+.gf .strip li {
+  margin: 0 !important;
+}
+
+.gf .strip button,
+.gf .controls button {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: var(--text-faint);
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+
+.gf .strip .num {
+  margin-right: 0.3rem;
+}
+
+.gf .strip button.done {
+  color: var(--text-muted);
+}
+
+.gf .strip button.on {
+  color: var(--text);
+  border-color: var(--red);
+}
+
+.gf .strip button.on .num {
+  color: var(--red);
+}
+
+.gf .strip button:hover,
+.gf .controls button:hover {
+  color: var(--text);
+}
+
+.gf .stage {
+  overflow-x: auto;
+}
+
+.gf .slide {
+  display: none;
+  margin: 0 0 var(--space-2) !important;
+  font-family: var(--font-mono);
+  font-size: 0.66rem !important;
+  color: var(--text-faint);
+}
+
+@media (max-width: 860px) {
+  .gf .slide {
+    display: block;
+  }
+}
+
+.gf svg {
+  display: block;
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+}
+
+.gf svg.narrow {
+  min-width: 0;
+}
+
+.gf text {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: 10.5px;
+  fill: var(--text-muted);
+}
+
+.gf .t {
+  fill: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.gf .lbl {
+  fill: var(--text-faint);
+}
+
+.gf .val {
+  text-anchor: middle;
+  fill: var(--text);
+  font-size: 10px;
+}
+
+.gf .idx {
+  text-anchor: middle;
+  fill: var(--text-faint);
+  font-size: 9px;
+}
+
+.gf .mid {
+  text-anchor: middle;
+}
+
+.gf .end {
+  text-anchor: end;
+}
+
+.gf .hi {
+  fill: var(--text);
+}
+
+.gf .am {
+  fill: var(--amber);
+}
+
+.gf .bl {
+  fill: var(--blue);
+}
+
+.gf rect,
+.gf circle {
+  fill: var(--bg-2);
+  stroke: var(--border);
+  transition: stroke 0.4s ease, fill 0.4s ease, opacity 0.4s ease;
+}
+
+.gf .frame {
+  fill: none;
+}
+
+.gf .lane {
+  fill: var(--bg-1);
+  stroke: var(--border);
+}
+
+.gf .wire {
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-width: 1.2;
+  transition: stroke 0.4s ease, opacity 0.4s ease;
+}
+
+.gf .wire.on,
+.gf .wire.shown.hot {
+  stroke: var(--red);
+}
+
+.gf .head {
+  fill: var(--text-faint);
+  stroke: none;
+}
+
+.gf .head.hot {
+  fill: var(--red);
+}
+
+/* a part that does not exist yet is faint; a part the step is about is red */
+.gf.ready .made {
+  transition: opacity 0.6s ease;
+}
+
+.gf.ready .made:not(.shown) {
+  opacity: 0.1;
+}
+
+.gf.ready .appear {
+  transition: opacity 0.5s ease;
+}
+
+.gf.ready .appear:not(.shown) {
+  opacity: 0;
+}
+
+.gf .box.on > rect,
+.gf rect.on {
+  stroke: var(--red);
+  fill: color-mix(in srgb, var(--red) 7%, var(--bg-2));
+}
+
+.gf text.on {
+  fill: var(--text);
+}
+
+/* bytes */
+.gf rect.data {
+  fill: var(--gf-data);
+  stroke: var(--bg-0);
+}
+
+.gf rect.weight {
+  fill: var(--gf-weight);
+  stroke: var(--bg-0);
+}
+
+.gf rect.cache {
+  fill: var(--gf-cache);
+  stroke: var(--bg-0);
+}
+
+.gf rect.free {
+  fill: var(--bg-1);
+  stroke: var(--border);
+  stroke-dasharray: 2 2;
+}
+
+.gf rect.pad {
+  fill: var(--bg-1);
+  stroke: var(--border);
+  stroke-dasharray: 1 2;
+}
+
+.gf rect.plan {
+  fill: none;
+  stroke: var(--text);
+  stroke-dasharray: 4 3;
+}
+
+.gf rect.data.on,
+.gf rect.weight.on,
+.gf rect.cache.on {
+  stroke: var(--red);
+  stroke-width: 1.5;
+}
+
+.gf .say {
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-left: 2px solid var(--red);
+  background: var(--bg-1);
+  border-radius: 0 6px 6px 0;
+  min-height: 7.5rem;
+}
+
+.gf .say p {
+  margin: 0 0 0.35rem !important;
+  font-size: var(--text-sm) !important;
+  line-height: 1.6 !important;
+  color: var(--text-muted);
+}
+
+.gf .say .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem var(--space-2);
+  color: var(--text);
+}
+
+.gf .say .head .n {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--red);
+}
+
+.gf .say .where {
+  font-family: var(--font-mono);
+  color: var(--amber);
+  font-size: var(--text-xs) !important;
+  overflow-wrap: anywhere;
+}
+
+.gf .say code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  color: var(--text);
+}
+
+.gf .controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-faint);
+}
+
+.gf .controls [data-play] {
+  color: var(--text);
+  border-color: var(--red);
+}
+
+.gf .controls .when-on,
+.gf.playing .controls .when-off {
+  display: none;
+}
+
+.gf.playing .controls .when-on {
+  display: inline;
+}
+
+.gf .controls [data-count] {
+  margin-left: var(--space-2);
+}
+
+.gf .controls .hint {
+  margin-left: auto;
+}
+
+.gf figcaption {
+  margin-top: var(--space-3);
+  color: var(--text-faint);
+  text-align: center;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+/* point-at figures: the panel of the thing pointed at */
+.gf .detail {
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-left: 2px solid var(--red);
+  background: var(--bg-1);
+  border-radius: 0 6px 6px 0;
+  min-height: 5.5rem;
+}
+
+.gf .detail p {
+  margin: 0 0 0.3rem !important;
+  font-size: var(--text-sm) !important;
+  line-height: 1.55 !important;
+  color: var(--text-muted);
+}
+
+.gf .detail .name {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+.gf .detail .facts {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs) !important;
+  color: var(--amber);
+  overflow-wrap: anywhere;
+}
+
+.gf .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem var(--space-3);
+  margin: 0 0 var(--space-2) !important;
+  font-family: var(--font-mono);
+  font-size: 0.68rem !important;
+  color: var(--text-faint);
+}
+
+.gf .legend i {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.3rem;
+  vertical-align: -1px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--bg-2);
+}
+
+.gf .legend i.data {
+  background: var(--gf-data);
+}
+
+.gf .legend i.weight {
+  background: var(--gf-weight);
+}
+
+.gf .legend i.cache {
+  background: var(--gf-cache);
+}
+
+.gf .legend i.view {
+  background: var(--bg-1);
+  border-style: dashed;
+  border-color: var(--text-faint);
+}
+
+.gf .legend i.red {
+  border-color: var(--red);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gf * {
+    transition: none !important;
+  }
+}

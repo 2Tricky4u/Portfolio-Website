@@ -1,0 +1,99 @@
+---
+// The thread of the "Inside ggml" page: at the top of each level, the layers of ggml from the
+// program that calls it down to the bytes, with the part this level opens lit.
+type Part = 'program' | 'tensor' | 'graph' | 'buffer' | 'backend' | 'alloc' | 'sched' | 'kernels' | 'bytes';
+
+interface Props {
+  at: Part[] | 'all';
+}
+
+const { at } = Astro.props;
+const lit = (p: Part) => at === 'all' || at.includes(p);
+const INSIDE: [Part, string][] = [
+  ['tensor', 'tensor'],
+  ['graph', 'graph'],
+  ['buffer', 'buffer'],
+  ['backend', 'backend'],
+  ['alloc', 'allocators'],
+  ['sched', 'scheduler'],
+];
+---
+
+<aside class="thread" aria-label="Where this level is in ggml">
+  <div class="path">
+    <span class:list={['p', { on: lit('program') }]}>libllama, or any program</span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class="p box">
+      <span class="box-name">ggml</span>
+      {INSIDE.map(([part, name]) => <span class:list={['p', 'in', { on: lit(part) }]}>{name}</span>)}
+    </span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', { on: lit('kernels') }]}>the routines of a backend</span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', { on: lit('bytes') }]}>bytes</span>
+  </div>
+  <div class="say"><slot /></div>
+</aside>
+
+<style>
+  .thread {
+    margin: var(--space-4) 0 var(--space-5);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-1);
+    font-size: var(--text-sm);
+  }
+
+  .path {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    margin: 0 0 var(--space-2);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    line-height: 1.3;
+  }
+
+  .p {
+    padding: 0.15rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-faint);
+    background: var(--bg-2);
+  }
+
+  .p.on {
+    color: var(--text);
+    border-color: var(--red);
+  }
+
+  .p.box {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem 0.35rem;
+    background: var(--bg-0);
+  }
+
+  .box-name {
+    color: var(--text-muted);
+    margin: 0 0.2rem;
+  }
+
+  .p.in {
+    padding: 0.05rem 0.4rem;
+  }
+
+  .a {
+    color: var(--text-faint);
+  }
+
+  .say :global(p) {
+    margin: 0 !important;
+    font-size: var(--text-sm) !important;
+    color: var(--text-muted);
+  }
+</style>

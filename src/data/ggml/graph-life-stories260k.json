@@ -1,0 +1,190 @@
+{
+ "source": "probes/ggml_graph_life.cpp on stories260K.gguf, \"Once upon a time\", twelve passes, five executions (the same, byte for byte)",
+ "passes": 12,
+ "lists_made": 29,
+ "lists_left_empty": 20,
+ "checks": [
+  "Flash Attention",
+  "fused DeepSeek V4 HC pre",
+  "fused DeepSeek V4 HC comb",
+  "fused DeepSeek V4 HC post"
+ ],
+ "graphs": [
+  {
+   "use": "check",
+   "when": 0,
+   "tokens": 1,
+   "nodes": 164,
+   "leafs": 68,
+   "views": 71,
+   "pinned": 10,
+   "pinned_ops": {
+    "RMS_NORM": 10
+   },
+   "address_before": 30,
+   "splits": 1,
+   "with_backend": 164,
+   "planned": null,
+   "placed": null,
+   "computed": []
+  },
+  {
+   "use": "check",
+   "when": 0,
+   "tokens": 1,
+   "nodes": 164,
+   "leafs": 68,
+   "views": 71,
+   "pinned": 10,
+   "pinned_ops": {
+    "RMS_NORM": 10
+   },
+   "address_before": 30,
+   "splits": 1,
+   "with_backend": 164,
+   "planned": null,
+   "placed": null,
+   "computed": []
+  },
+  {
+   "use": "check",
+   "when": 0,
+   "tokens": 1,
+   "nodes": 164,
+   "leafs": 68,
+   "views": 71,
+   "pinned": 10,
+   "pinned_ops": {
+    "RMS_NORM": 10
+   },
+   "address_before": 30,
+   "splits": 1,
+   "with_backend": 164,
+   "planned": null,
+   "placed": null,
+   "computed": []
+  },
+  {
+   "use": "check",
+   "when": 0,
+   "tokens": 1,
+   "nodes": 164,
+   "leafs": 68,
+   "views": 71,
+   "pinned": 10,
+   "pinned_ops": {
+    "RMS_NORM": 10
+   },
+   "address_before": 30,
+   "splits": 1,
+   "with_backend": 164,
+   "planned": null,
+   "placed": null,
+   "computed": []
+  },
+  {
+   "use": "reserve",
+   "when": 0,
+   "tokens": 5,
+   "nodes": 164,
+   "leafs": 68,
+   "views": 71,
+   "pinned": 10,
+   "pinned_ops": {
+    "RMS_NORM": 10
+   },
+   "address_before": 30,
+   "splits": 1,
+   "with_backend": 164,
+   "planned": 20800,
+   "placed": null,
+   "computed": []
+  },
+  {
+   "use": "reserve",
+   "when": 0,
+   "tokens": 1,
+   "nodes": 164,
+   "leafs": 68,
+   "views": 71,
+   "pinned": 10,
+   "pinned_ops": {
+    "RMS_NORM": 10
+   },
+   "address_before": 30,
+   "splits": 1,
+   "with_backend": 164,
+   "planned": 20800,
+   "placed": null,
+   "computed": []
+  },
+  {
+   "use": "reserve",
+   "when": 0,
+   "tokens": 5,
+   "nodes": 164,
+   "leafs": 68,
+   "views": 71,
+   "pinned": 10,
+   "pinned_ops": {
+    "RMS_NORM": 10
+   },
+   "address_before": 30,
+   "splits": 1,
+   "with_backend": 164,
+   "planned": 20800,
+   "placed": null,
+   "computed": []
+  },
+  {
+   "use": "pass",
+   "when": 1,
+   "tokens": 5,
+   "nodes": 164,
+   "leafs": 68,
+   "views": 71,
+   "pinned": 10,
+   "pinned_ops": {
+    "RMS_NORM": 10
+   },
+   "address_before": 30,
+   "splits": 1,
+   "with_backend": 164,
+   "planned": null,
+   "placed": 164,
+   "computed": [
+    1
+   ]
+  },
+  {
+   "use": "pass",
+   "when": 2,
+   "tokens": 1,
+   "nodes": 164,
+   "leafs": 68,
+   "views": 71,
+   "pinned": 10,
+   "pinned_ops": {
+    "RMS_NORM": 10
+   },
+   "address_before": 30,
+   "splits": 1,
+   "with_backend": 164,
+   "planned": null,
+   "placed": 164,
+   "computed": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+   ]
+  }
+ ]
+}

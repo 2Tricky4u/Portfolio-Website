@@ -1,0 +1,389 @@
+---
+// The repository on one map: the first figure of the "Inside llama.cpp" page.
+// Five layers, top to bottom; a part uses parts on its own row or below. Pointing at a part shows
+// what it is, how large it is, what it uses and what uses it. The data is src/data/llamacpp/parts.ts,
+// which a later version of this figure (the atlas of part 3) will extend down to files and functions.
+import { PARTS, ROWS, part } from '../../data/llamacpp/parts';
+
+const n = (x: number) => x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const max = Math.max(...PARTS.map((p) => p.lines));
+const users = (id: string) => PARTS.filter((p) => p.uses.includes(id));
+const LEVEL: Record<string, string> = {
+  map: 'level 0', run: 'level 1', objects: 'level 2', load: 'level 3', context: 'level 4', process: 'level 5',
+  graph: 'level 6', sample: 'level 7', around: 'level 8', boundary: 'level 9',
+};
+const convert = part('convert');
+---
+
+<figure class="repo" data-picker data-default="lib-api">
+  <div class="rows">
+    {
+      ROWS.map((row, i) => (
+        <>
+          {i > 0 && <p class="down mono" aria-hidden="true">uses ↓</p>}
+          <div class={`row r-${row.id}`}>
+            <p class="row-name">
+              <strong class="mono">{row.name}</strong>
+              <span>{row.sub}</span>
+            </p>
+            <div class="parts">
+              {PARTS.filter((p) => p.row === row.id).map((p) => (
+                <button type="button" class="part" data-pick={p.id} data-uses={p.uses.join(' ')}>
+                  <span class="name mono">{p.name}</span>
+                  <span class="size mono">{n(p.lines)} lines</span>
+                  <span class="bar" aria-hidden="true">
+                    <i style={`width: ${Math.max(1.2, (p.lines / max) * 100).toFixed(1)}%`} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      ))
+    }
+  </div>
+
+  <div class="files">
+    <p class="row-name">
+      <strong class="mono">beside the programs</strong>
+      <span>where a model file comes from</span>
+    </p>
+    <div class="chain mono">
+      <span class="thing">a model as its authors published it</span>
+      <span class="arr" aria-hidden="true">→</span>
+      <button type="button" class="part" data-pick="convert" data-uses="">
+        <span class="name">{convert.name}</span>
+        <span class="size">{n(convert.lines)} lines of Python</span>
+      </button>
+      <span class="arr" aria-hidden="true">→</span>
+      <span class="thing file">model.gguf</span>
+      <span class="arr" aria-hidden="true">→</span>
+      <span class="thing">read by <em>model and loader</em></span>
+    </div>
+  </div>
+
+  <p class="key mono">
+    <span><i class="k on"></i>the part you point at</span>
+    <span><i class="k uses"></i>what it uses</span>
+    <span><i class="k usedby"></i>what uses it</span>
+    <span><i class="k bar"></i>its size, all bars to one scale</span>
+  </p>
+
+  <div class="panel" aria-live="polite">
+    {
+      PARTS.map((p) => (
+        <div data-detail={p.id} hidden={p.id !== 'lib-api'}>
+          <p class="what">
+            <strong>{p.name}</strong>
+            <span class="mono where">{p.where}</span>
+          </p>
+          <p>{p.says}</p>
+          <dl class="facts mono">
+            <dt>size</dt>
+            <dd>{n(p.lines)} lines{p.counted ? ` (${p.counted})` : ''}</dd>
+            {p.target && (
+              <>
+                <dt>built as</dt>
+                <dd>{p.target}</dd>
+              </>
+            )}
+            {p.uses.length > 0 && (
+              <>
+                <dt>uses</dt>
+                <dd>{p.uses.map((u) => part(u).name).join(' · ')}</dd>
+              </>
+            )}
+            {users(p.id).length > 0 && (
+              <>
+                <dt>used by</dt>
+                <dd>{users(p.id).map((u) => u.name).join(' · ')}</dd>
+              </>
+            )}
+            {p.see && (
+              <>
+                <dt>on this page</dt>
+                <dd><a href={`#${p.see}`}>{LEVEL[p.see]}</a></dd>
+              </>
+            )}
+          </dl>
+        </div>
+      ))
+    }
+  </div>
+  <figcaption><slot /></figcaption>
+</figure>
+
+<script>
+  import '../../scripts/picker.ts';
+</script>
+
+<style>
+  .repo {
+    margin: var(--space-5) 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-0);
+  }
+
+  .row,
+  .files {
+    display: grid;
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: start;
+    padding: var(--space-2);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--bg-1) 55%, transparent);
+  }
+
+  .row.r-library {
+    border-left: 2px solid var(--amber);
+  }
+
+  .row.r-ggml {
+    border-left: 2px solid var(--blue);
+  }
+
+  .files {
+    margin-top: var(--space-3);
+    background: none;
+    border: 1px dashed var(--border);
+  }
+
+  .row-name {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    margin: 0 !important;
+    font-size: 0.7rem !important;
+    line-height: 1.4 !important;
+    color: var(--text-faint);
+  }
+
+  .row-name strong {
+    font-size: 0.78rem;
+    color: var(--text);
+  }
+
+  .down {
+    margin: 0.1rem 0 0.1rem 10.5rem !important;
+    font-size: 0.66rem !important;
+    line-height: 1.3 !important;
+    color: var(--text-faint);
+  }
+
+  .parts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .part {
+    flex: 1 1 7.4rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.45rem 0.55rem 0.5rem;
+    text-align: left;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-2);
+    cursor: pointer;
+    transition: border-color var(--transition-fast);
+  }
+
+  .part .name {
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text);
+  }
+
+  .part .size {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    line-height: 1.3;
+    color: var(--text-faint);
+  }
+
+  .part .bar {
+    display: block;
+    height: 4px;
+    margin-top: 0.2rem;
+    background: var(--bg-0);
+    border-radius: 2px;
+  }
+
+  .part .bar i {
+    display: block;
+    height: 100%;
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+    border-radius: 2px;
+  }
+
+  .part:hover,
+  .part:focus-visible,
+  .part.on {
+    border-color: var(--red);
+    outline: none;
+  }
+
+  .part.on {
+    background: color-mix(in srgb, var(--red) 8%, var(--bg-2));
+  }
+
+  .part.uses {
+    border-color: var(--blue);
+  }
+
+  .part.usedby {
+    border-color: var(--amber);
+  }
+
+  .chain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+  }
+
+  .chain .part {
+    flex: 0 1 auto;
+  }
+
+  .chain .thing {
+    padding: 0.3rem 0.5rem;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+  }
+
+  .chain .thing.file {
+    border-style: solid;
+    border-color: var(--amber);
+    color: var(--text);
+  }
+
+  .chain .arr {
+    color: var(--red);
+  }
+
+  .chain em {
+    font-style: normal;
+    color: var(--text);
+  }
+
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem var(--space-3);
+    margin: var(--space-3) 0 !important;
+    font-size: 0.68rem !important;
+    line-height: 1.5 !important;
+    color: var(--text-faint);
+  }
+
+  .key .k {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.7rem;
+    margin-right: 0.35rem;
+    border: 2px solid var(--border);
+    border-radius: 2px;
+    vertical-align: -1px;
+  }
+
+  .k.on {
+    border-color: var(--red);
+  }
+
+  .k.uses {
+    border-color: var(--blue);
+  }
+
+  .k.usedby {
+    border-color: var(--amber);
+  }
+
+  .k.bar {
+    height: 4px;
+    border: none;
+    vertical-align: 3px;
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+  }
+
+  .panel {
+    min-height: 12rem;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--red);
+    border-radius: 0 6px 6px 0;
+    background: var(--bg-1);
+  }
+
+  .panel p {
+    margin: 0 0 var(--space-2) !important;
+    font-size: var(--text-sm) !important;
+    line-height: 1.6 !important;
+  }
+
+  .panel .what {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2rem var(--space-3);
+  }
+
+  .panel .what strong {
+    font-size: var(--text-base);
+  }
+
+  .panel .where {
+    font-size: var(--text-xs);
+    color: var(--amber);
+    overflow-wrap: anywhere;
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.15rem var(--space-3);
+    margin: 0;
+    font-size: var(--text-xs);
+    line-height: 1.6;
+  }
+
+  .facts dt {
+    color: var(--text-faint);
+  }
+
+  .facts dd {
+    margin: 0;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  figcaption {
+    margin-top: var(--space-3);
+    color: var(--text-faint);
+    text-align: center;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  @media (max-width: 640px) {
+    .row,
+    .files {
+      grid-template-columns: 1fr;
+      gap: var(--space-2);
+    }
+
+    .down {
+      margin-left: var(--space-2) !important;
+    }
+  }
+</style>

@@ -1,0 +1,130 @@
+{
+ "source": "probes/ggml_card_run.cpp on stories260K.gguf, \"Once upon a time\", twelve passes, on the machine with a graphics card: three executions of each run (the same, byte for byte)",
+ "runs": {
+  "part": {
+   "nodes": 189,
+   "splits": [
+    {
+     "dev": "p",
+     "from": 0,
+     "to": 110
+    },
+    {
+     "dev": "c",
+     "from": 111,
+     "to": 188
+    }
+   ],
+   "passes": 12,
+   "to_card": {
+    "first": {
+     "bytes": 7784,
+     "tensors": [
+      {
+       "name": "ffn_out-2",
+       "bytes": 1280,
+       "kind": "result"
+      },
+      {
+       "name": "ffn_inp-2",
+       "bytes": 1280,
+       "kind": "result"
+      },
+      {
+       "name": "inp_pos",
+       "bytes": 20,
+       "kind": "input"
+      },
+      {
+       "name": "attn_inp_k_idxs",
+       "bytes": 40,
+       "kind": "input"
+      },
+      {
+       "name": "attn_inp_v_idxs",
+       "bytes": 40,
+       "kind": "input"
+      },
+      {
+       "name": "attn_inp_kq_mask",
+       "bytes": 5120,
+       "kind": "input"
+      },
+      {
+       "name": "out_ids",
+       "bytes": 4,
+       "kind": "input"
+      }
+     ]
+    },
+    "later_bytes": 1560,
+    "first_tokens": 5
+   },
+   "back": {
+    "name": "result_output",
+    "bytes": 2048
+   },
+   "what": "the last two blocks and the output on the card"
+  },
+  "all": {
+   "nodes": 189,
+   "splits": [
+    {
+     "dev": "p",
+     "from": 0,
+     "to": 1
+    },
+    {
+     "dev": "c",
+     "from": 2,
+     "to": 188
+    }
+   ],
+   "passes": 12,
+   "to_card": {
+    "first": {
+     "bytes": 6504,
+     "tensors": [
+      {
+       "name": "embd",
+       "bytes": 1280,
+       "kind": "result"
+      },
+      {
+       "name": "inp_pos",
+       "bytes": 20,
+       "kind": "input"
+      },
+      {
+       "name": "attn_inp_k_idxs",
+       "bytes": 40,
+       "kind": "input"
+      },
+      {
+       "name": "attn_inp_v_idxs",
+       "bytes": 40,
+       "kind": "input"
+      },
+      {
+       "name": "attn_inp_kq_mask",
+       "bytes": 5120,
+       "kind": "input"
+      },
+      {
+       "name": "out_ids",
+       "bytes": 4,
+       "kind": "input"
+      }
+     ]
+    },
+    "later_bytes": 1304,
+    "first_tokens": 5
+   },
+   "back": {
+    "name": "result_output",
+    "bytes": 2048
+   },
+   "what": "everything on the card"
+  }
+ }
+}

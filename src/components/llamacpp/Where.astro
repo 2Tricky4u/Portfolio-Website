@@ -1,0 +1,102 @@
+---
+// The thread of the "Inside llama.cpp" page: at the top of each level, the layers of the
+// repository from the program down to the device, with the part this level opens lit.
+type Part =
+  | 'program' | 'helpers' | 'header' | 'model' | 'vocab' | 'context' | 'batch' | 'memory' | 'graph' | 'sampler' | 'ggml' | 'device';
+
+interface Props {
+  at: Part[] | 'all';
+}
+
+const { at } = Astro.props;
+const lit = (p: Part) => at === 'all' || at.includes(p);
+const INSIDE: [Part, string][] = [
+  ['model', 'model'],
+  ['vocab', 'vocabulary'],
+  ['context', 'context'],
+  ['batch', 'batch'],
+  ['memory', 'memory'],
+  ['graph', 'graph'],
+  ['sampler', 'sampler'],
+];
+---
+
+<aside class="where" aria-label="Where this level is in the repository">
+  <div class="path">
+    <span class:list={['p', { on: lit('program') }]}>a program</span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', { on: lit('helpers') }]}>helpers</span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', 'box', { on: lit('header') }]}>
+      <span class="box-name">libllama</span>
+      {INSIDE.map(([part, name]) => <span class:list={['p', 'in', { on: lit(part) }]}>{name}</span>)}
+    </span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', { on: lit('ggml') }]}>ggml</span>
+    <span class="a" aria-hidden="true">→</span>
+    <span class:list={['p', { on: lit('device') }]}>a device</span>
+  </div>
+  <div class="say"><slot /></div>
+</aside>
+
+<style>
+  .where {
+    margin: var(--space-4) 0 var(--space-5);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-1);
+    font-size: var(--text-sm);
+  }
+
+  .path {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    margin: 0 0 var(--space-2);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    line-height: 1.3;
+  }
+
+  .p {
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-faint);
+    background: var(--bg-0);
+  }
+
+  .p.on {
+    color: var(--text);
+    border-color: var(--red);
+  }
+
+  .box {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.3rem 0.2rem 0.5rem;
+  }
+
+  .in {
+    padding: 0.1rem 0.4rem;
+    background: var(--bg-1);
+  }
+
+  .a {
+    color: var(--text-faint);
+  }
+
+  .say {
+    color: var(--text-muted);
+  }
+
+  .say :global(p) {
+    margin: 0 !important;
+    font-size: var(--text-sm) !important;
+    line-height: 1.6 !important;
+  }
+</style>

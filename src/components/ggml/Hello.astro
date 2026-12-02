@@ -1,0 +1,270 @@
+---
+// Level 0 of "Inside ggml": the smallest complete program, start to finish.
+// Left, the calls of the program. Middle, the headers they create, in host memory. Right, the
+// bytes: one buffer for the weights, one for the computation. Every number is what
+// probes/ggml_hello.c printed (src/data/ggml/hello.json).
+import Steps, { type Step } from './Steps.astro';
+import hello from '../../data/ggml/hello.json';
+
+const H = hello.tensor_overhead;
+const W = hello.weights_placed.tensors;
+const placed = [...hello.graph_placed.nodes, ...hello.graph_placed.leafs];
+const at = (name: string) => placed.find((t) => t.name === name)!;
+const wbuf = hello.weights_buffer.size;
+const cbuf = hello.compute_buffer.size;
+const dev = hello.devices[0];
+const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/^0/, ''));
+const last = hello.steps[hello.steps.length - 1].buffer;
+// the order of the leafs, as ggml_graph_print gave it
+const LEAFS = hello.graph_print.slice(hello.graph_print.findIndex((l) => l.startsWith('n_leafs')) + 1).filter((l) => l.includes('NONE')).map((l) => l.trim().split(/\s+/).pop()!);
+const first = hello.steps[0].buffer;
+
+// the program, as six groups of calls
+const CODE: { n: number; lines: string[] }[] = [
+  { n: 0, lines: ['ggml_backend_init_by_type(CPU)'] },
+  { n: 1, lines: ['ggml_init(no_alloc = true)', 'W1 = ggml_new_tensor_2d(4, 3)', 'b1 = ggml_new_tensor_1d(3)', 'W2 = ggml_new_tensor_2d(3, 2)'] },
+  { n: 2, lines: ['ggml_backend_alloc_ctx_tensors()', 'ggml_backend_tensor_set(W1, …)  ×3'] },
+  { n: 3, lines: ['x = ggml_new_tensor_2d(4, 2)', 'h = ggml_mul_mat(W1, x)', 'a = ggml_add(h, b1)', 'r = ggml_relu(a)', 'o = ggml_mul_mat(W2, r)', 'p = ggml_soft_max(o)', 'ggml_build_forward_expand(gf, p)'] },
+  { n: 4, lines: ['ggml_backend_sched_new()', 'ggml_backend_sched_alloc_graph(gf)'] },
+  { n: 5, lines: ['ggml_backend_tensor_set(x, …)', 'ggml_backend_sched_graph_compute(gf)', 'ggml_backend_tensor_get(p, …)'] },
+];
+let line = 0;
+const CODE_Y = CODE.map((g) => {
+  const y = 42 + line * 15 + g.n * 9;
+  line += g.lines.length;
+  return y;
+});
+
+// the cells of the two buffers: one cell is four bytes, one number
+const CELL = 18;
+const BX = 650;
+const WY = 96;
+const CY = 300;
+const wcell = (i: number) => ({ x: BX + (i % 16) * CELL, y: WY + Math.floor(i / 16) * (CELL + 14) });
+const ccell = (i: number) => ({ x: BX + i * CELL, y: CY });
+const wvals = new Map<number, number>();
+for (const t of hello.computed.leafs.filter((l) => l.buffer === 'weights')) {
+  (t.values ?? []).forEach((v, k) => wvals.set((t.offset ?? 0) / 4 + k, v));
+}
+const wowner = (i: number) => W.find((t) => i * 4 >= (t.offset ?? 0) && i * 4 < (t.offset ?? 0) + t.nbytes)?.name;
+
+// the headers drawn in the middle
+const HX = 330;
+const HW = 132;
+const WHEAD = W.map((t, i) => ({ t, x: HX + 8, y: 66 + i * 30 }));
+const GNAMES = ['x', 'h', 'a', 'r', 'o', 'p'];
+const GHEAD = GNAMES.map((name, i) => ({ name, t: at(name), x: HX + 8 + (i % 2) * (HW + 8), y: 222 + Math.floor(i / 2) * 30 }));
+const shape = (t: { ne: number[]; n_dims: number }) => t.ne.slice(0, Math.max(1, t.n_dims)).join(' × ');
+
+const STEPS: Step[] = [
+  {
+    name: 'a device',
+    where: 'ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, NULL)',
+    title: 'Ask for something that can compute',
+    text: `ggml keeps a list of the devices it found on this machine. Here the list has one entry: ${dev.name}, "${dev.description}". The program asks for a device of the processor kind and gets a backend on it: the object that will run graphs. Nothing else exists yet.`,
+  },
+  {
+    name: 'three headers',
+    where: 'ggml_init, ggml_new_tensor_2d, ggml_new_tensor_1d',
+    title: 'The weights, as descriptions only',
+    text: `A context is a block of host memory in which headers are written one after the other. Each header is ${hello.tensor_size} bytes, ${H} with the small record in front of it, so three of them fill the ${hello.weights_ctx.mem_size} bytes the program asked for exactly. The context was created with \`no_alloc\`: a header says what a tensor is (its type, its shape) and has nowhere to keep its numbers. Its \`data\` field is empty.`,
+  },
+  {
+    name: 'their bytes',
+    where: 'ggml_backend_alloc_ctx_tensors, ggml_backend_tensor_set',
+    title: 'One buffer for the whole context',
+    text: `One call adds up what the three tensors need, asks the backend for one buffer of that size, and writes into each header where its part starts: W1 at byte ${W[0].offset}, b1 at ${W[1].offset}, W2 at ${W[2].offset}. The buffer is ${wbuf} bytes for ${W.reduce((a, t) => a + t.nbytes, 0)} bytes of numbers, because every tensor starts on a multiple of ${hello.weights_buffer.alignment}. The grey cells are that padding. Then the program copies the numbers in.`,
+  },
+  {
+    name: 'a graph',
+    where: 'ggml_mul_mat, ggml_add, ggml_relu, ggml_soft_max, ggml_build_forward_expand',
+    title: 'Six more headers, and still nothing computed',
+    text: `A second context, also without data. The input x is a header like the weights. Each operation call writes one more header: it records which operation it is and which headers it reads, checks the shapes, and returns. \`ggml_build_forward_expand\` then starts from p and lists everything p depends on, in an order in which it can be computed: ${hello.graph_built.n_nodes} nodes. The context holds ${hello.graph_ctx.used} bytes: six headers and the graph's own lists.`,
+  },
+  {
+    name: 'place it',
+    where: 'ggml_backend_sched_new, ggml_backend_sched_alloc_graph',
+    title: 'A place in memory for every result',
+    text: `The scheduler gives each node to a backend (there is one) and asks the graph allocator where each result should live. The answer is a second buffer of ${cbuf} bytes, for six tensors that would need ${['x', 'h', 'a', 'r', 'o', 'p'].reduce((a, n) => a + Math.ceil(at(n).nbytes / 32) * 32, 0)} if each had its own place. h, a and r were given the same ${at('h').nbytes} bytes, at offset ${at('h').offset}: each overwrites the one before. o and p were given offset ${at('o').offset}, which is where x is: by the time o is computed nothing needs x any more.`,
+  },
+  {
+    name: 'run it',
+    where: 'ggml_backend_tensor_set, ggml_backend_sched_graph_compute, ggml_backend_tensor_get',
+    title: 'Numbers in, numbers out',
+    text: `The program copies its two input vectors into the bytes of x and runs the graph. The backend computes the five nodes in order, each writing where its header points. The program reads p back: ${hello.result.slice(0, 2).map((v) => v.toFixed(3)).join(' and ')} for the first vector, ${hello.result.slice(2).map((v) => v.toFixed(3)).join(' and ')} for the second. Look at the compute buffer now: the first four numbers of x are gone. p is where they were.`,
+  },
+];
+---
+
+<Steps steps={STEPS} label="The smallest complete program on ggml, call by call" interval={8000}>
+  <svg viewBox="0 0 960 412" role="img" aria-label="Left, the calls of the program. Middle, the tensor headers in host memory. Right, the device and the two buffers of bytes.">
+    <defs>
+      <marker id="gfh-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L10,5 L0,9 Z" class="head" /></marker>
+      <marker id="gfh-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L10,5 L0,9 Z" class="head hot" /></marker>
+    </defs>
+
+    <!-- the three columns -->
+    <rect class="lane" x="8" y="8" width="296" height="396" rx="6" />
+    <text class="lbl" x="18" y="24">THE PROGRAM</text>
+    <rect class="lane" x="318" y="8" width="302" height="396" rx="6" />
+    <text class="lbl" x="328" y="24">HOST MEMORY: THE HEADERS</text>
+    <rect class="lane" x="634" y="8" width="318" height="396" rx="6" />
+    <text class="lbl" x="644" y="24">THE BYTES</text>
+
+    <!-- the program -->
+    {
+      CODE.map((g, gi) => (
+        <g class="code" data-at={g.n}>
+          <rect class="codebox" x="14" y={CODE_Y[gi] - 11} width="284" height={g.lines.length * 15 + 5} rx="3" data-at={g.n} />
+          <text class="idx" x="24" y={CODE_Y[gi] + 1} data-at={g.n}>{g.n + 1}</text>
+          {g.lines.map((l, i) => <text class="cl" x="36" y={CODE_Y[gi] + i * 15} data-at={g.n}>{l}</text>)}
+        </g>
+      ))
+    }
+
+    <!-- headers of the weights -->
+    <g class="made" data-from="1">
+      <rect class="frame" x={HX} y="40" width="278" height="124" rx="4" data-at="1 2" />
+      <text class="lbl" x={HX + 6} y="55">context of the weights · {hello.weights_ctx.mem_size} bytes</text>
+      {
+        WHEAD.map(({ t, x, y }) => (
+          <g class="box" data-at="1">
+            <rect x={x} y={y} width={HW} height="24" rx="3" />
+            <text class="t" x={x + 8} y={y + 16}>{t.name}</text>
+            <text class="lbl" x={x + 34} y={y + 16}>{shape(t)} · {t.type}</text>
+          </g>
+        ))
+      }
+      {
+        WHEAD.map(({ t, x, y }) => (
+          <>
+            <text class="lbl appear dn" x={x + HW + 8} y={y + 16} data-until="1" data-from="1">data: none</text>
+            <text class="am appear" x={x + HW + 8} y={y + 16} data-from="2">data → +{t.offset}</text>
+          </>
+        ))
+      }
+    </g>
+
+    <!-- headers of the graph -->
+    <g class="made" data-from="3">
+      <rect class="frame" x={HX} y="180" width="278" height="176" rx="4" data-at="3 4" />
+      <text class="lbl" x={HX + 6} y="196">context of the graph · {hello.graph_ctx.used} bytes used</text>
+      <text class="lbl" x={HX + 6} y="210">header · where its bytes are</text>
+      {
+        GHEAD.map(({ name, t, x, y }) => (
+          <g class="box" data-at={name === 'x' ? '3 5' : '3'}>
+            <rect x={x} y={y} width={HW} height="24" rx="3" />
+            <text class="t" x={x + 8} y={y + 16}>{name}</text>
+            <text class="lbl" x={x + 22} y={y + 16}>{t.op === 'NONE' ? 'input' : t.op.toLowerCase()}</text>
+            <text class="bl appear end" x={x + HW - 6} y={y + 16} data-from="4">+{t.offset}</text>
+            <text class="lbl appear end dn" x={x + HW - 6} y={y + 16} data-from="3" data-until="3">none</text>
+          </g>
+        ))
+      }
+      <g class="box" data-at="3">
+        <rect x={HX + 8} y="316" width={HW * 2 + 8} height="30" rx="3" />
+        <text class="t" x={HX + 16} y="329">the graph</text>
+        <text class="lbl" x={HX + 16} y="341">nodes: {hello.graph_built.nodes.map((t) => t.name).join(' ')} · leafs: {LEAFS.join(' ')}</text>
+      </g>
+    </g>
+
+    <!-- the device -->
+    <g class="box made" data-from="0" data-at="0">
+      <rect x={BX} y="34" width="288" height="26" rx="4" />
+      <text class="t" x={BX + 8} y="51">backend: {hello.backend}</text>
+      <text class="lbl end" x={BX + 280} y="51">{dev.description.replace('12th Gen Intel(R) Core(TM) ', '')}</text>
+    </g>
+
+    <!-- the buffer of the weights -->
+    <g class="made" data-from="2">
+      <text class="lbl" x={BX} y={WY - 22}>buffer of the weights · {wbuf} bytes · type {hello.weights_buffer.type}</text>
+      <text class="lbl" x={BX} y={WY - 9}>one cell = 4 bytes = one number</text>
+      {
+        Array.from({ length: wbuf / 4 }, (_, i) => {
+          const c = wcell(i);
+          const owner = wowner(i);
+          return (
+            <>
+              <rect class={owner ? 'weight' : 'pad'} x={c.x} y={c.y} width={CELL} height={CELL} data-at={owner ? '2' : ''} />
+              {owner && <text class="val cv" x={c.x + CELL / 2} y={c.y + 12.5}>{fmt(wvals.get(i) ?? 0)}</text>}
+            </>
+          );
+        })
+      }
+      {W.map((t) => <text class="am" x={wcell((t.offset ?? 0) / 4).x} y={wcell((t.offset ?? 0) / 4).y + CELL + 10}>{t.name} +{t.offset}</text>)}
+    </g>
+
+    <!-- the compute buffer -->
+    <g class="made" data-from="4">
+      <text class="lbl" x={BX} y={CY - 22}>compute buffer · {cbuf} bytes · type {hello.compute_buffer.type}</text>
+      <text class="lbl appear" x={BX} y={CY - 9} data-from="4" data-until="4">planned, not written yet</text>
+      <text class="lbl appear" x={BX} y={CY - 9} data-from="5">after the run</text>
+      {
+        Array.from({ length: cbuf / 4 }, (_, i) => {
+          const c = ccell(i);
+          const used = i < 8 || (i >= 8 && i < 14);
+          return (
+            <>
+              <rect class={used ? 'plan appear' : 'pad appear'} x={c.x} y={c.y} width={CELL} height={CELL} data-from="4" data-until="4" />
+              <rect class={used ? 'data appear' : 'pad appear'} x={c.x} y={c.y} width={CELL} height={CELL} data-from="5" data-at={i < 4 ? '5' : ''} />
+              <text class="val cv appear" x={c.x + CELL / 2} y={c.y + 12.5} data-from="5">{used ? fmt(last[i]) : ''}</text>
+            </>
+          );
+        })
+      }
+      <text class="bl" x={ccell(0).x} y={CY + CELL + 11}>x, o, p +0</text>
+      <text class="bl" x={ccell(8).x} y={CY + CELL + 11}>h, a, r +32</text>
+      <text class="lbl appear" x={BX} y={CY + CELL + 27} data-from="5">before the run the first eight cells held x:</text>
+      <text class="lbl appear" x={BX} y={CY + CELL + 40} data-from="5">{first.slice(0, 8).join('  ')}</text>
+    </g>
+
+    <!-- from a header to its bytes -->
+    <g class="appear" data-from="2" data-until="2">
+      {WHEAD.map(({ t, x, y }) => <path class="wire hot shown" d={`M${x + HW + 92},${y + 12} C ${BX - 30},${y + 12} ${BX - 30},${wcell((t.offset ?? 0) / 4).y + 9} ${wcell((t.offset ?? 0) / 4).x - 2},${wcell((t.offset ?? 0) / 4).y + 9}`} marker-end="url(#gfh-r)" />)}
+    </g>
+    <g class="appear" data-from="4" data-until="4">
+      <path class="wire hot shown" d={`M${HX + 278},262 C ${BX - 10},262 ${BX - 40},${CY + 9} ${ccell(0).x - 3},${CY + 9}`} marker-end="url(#gfh-r)" />
+      <text class="hi" x={HX + 286} y="254">data = base + offset</text>
+    </g>
+
+    <!-- the result leaves -->
+    <g class="appear" data-from="5">
+      <path class="wire hot shown" d={`M${ccell(0).x + 36},${CY + CELL + 14} C ${ccell(0).x + 36},${CY + 84} 420,388 302,384`} marker-end="url(#gfh-r)" />
+      <rect class="on" x="14" y="370" width="284" height="26" rx="3" />
+      <text class="hi" x="24" y="387">p = {hello.result.map((v) => v.toFixed(3)).join('  ')}</text>
+    </g>
+  </svg>
+  <Fragment slot="caption"><slot /></Fragment>
+</Steps>
+
+<style>
+  .codebox {
+    fill: none;
+    stroke: none;
+  }
+
+  .codebox.on {
+    stroke: var(--red);
+    fill: color-mix(in srgb, var(--red) 6%, var(--bg-1));
+  }
+
+  .cl {
+    font-size: 10px;
+    fill: var(--text-faint);
+    transition: fill 0.4s ease;
+  }
+
+  .cl.on {
+    fill: var(--text);
+  }
+
+  .idx.on {
+    fill: var(--red);
+  }
+
+  .cv {
+    font-size: 7.6px;
+    fill: var(--bg-0);
+    font-weight: 600;
+  }
+</style>

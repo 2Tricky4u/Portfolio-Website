@@ -1,0 +1,150 @@
+{
+ "source": "probes/ggml_card_graph_states.cpp, \"Once upon a time\", twelve passes, everything on the card, with GGML_CUDA_GRAPH_DEBUG set: stories260K.gguf and a model of 1.5 billion parameters, each three times with the backend's recording on and three with it switched off",
+ "runs": 3,
+ "counts": {
+  "direct": 2,
+  "recorded": 1,
+  "replayed": 9
+ },
+ "small": {
+  "passes": [
+   {
+    "n": 1,
+    "tokens": 5,
+    "mode": "direct",
+    "on": 59.507,
+    "off": 58.126,
+    "on_returned": 59.494,
+    "off_returned": 58.114
+   },
+   {
+    "n": 2,
+    "tokens": 1,
+    "mode": "direct",
+    "on": 0.881,
+    "off": 0.807,
+    "on_returned": 0.87,
+    "off_returned": 0.803
+   },
+   {
+    "n": 3,
+    "tokens": 1,
+    "mode": "recorded",
+    "on": 1.242,
+    "off": 0.458,
+    "on_returned": 1.12,
+    "off_returned": 0.455
+   },
+   {
+    "n": 4,
+    "tokens": 1,
+    "mode": "replayed",
+    "on": 0.301,
+    "off": 0.441,
+    "on_returned": 0.159,
+    "off_returned": 0.439
+   },
+   {
+    "n": 5,
+    "tokens": 1,
+    "mode": "replayed",
+    "on": 0.254,
+    "off": 0.431,
+    "on_returned": 0.101,
+    "off_returned": 0.429
+   },
+   {
+    "n": 6,
+    "tokens": 1,
+    "mode": "replayed",
+    "on": 0.24,
+    "off": 0.437,
+    "on_returned": 0.098,
+    "off_returned": 0.434
+   },
+   {
+    "n": 7,
+    "tokens": 1,
+    "mode": "replayed",
+    "on": 0.244,
+    "off": 0.434,
+    "on_returned": 0.095,
+    "off_returned": 0.422
+   },
+   {
+    "n": 8,
+    "tokens": 1,
+    "mode": "replayed",
+    "on": 0.239,
+    "off": 0.427,
+    "on_returned": 0.097,
+    "off_returned": 0.42
+   },
+   {
+    "n": 9,
+    "tokens": 1,
+    "mode": "replayed",
+    "on": 0.237,
+    "off": 0.438,
+    "on_returned": 0.095,
+    "off_returned": 0.435
+   },
+   {
+    "n": 10,
+    "tokens": 1,
+    "mode": "replayed",
+    "on": 0.25,
+    "off": 0.416,
+    "on_returned": 0.099,
+    "off_returned": 0.414
+   },
+   {
+    "n": 11,
+    "tokens": 1,
+    "mode": "replayed",
+    "on": 0.237,
+    "off": 0.431,
+    "on_returned": 0.094,
+    "off_returned": 0.429
+   },
+   {
+    "n": 12,
+    "tokens": 1,
+    "mode": "replayed",
+    "on": 0.247,
+    "off": 0.434,
+    "on_returned": 0.1,
+    "off_returned": 0.422
+   }
+  ],
+  "replayed": {
+   "on": 0.244,
+   "off": 0.434,
+   "on_returned": 0.098,
+   "off_returned": 0.429
+  }
+ },
+ "big": {
+  "parameters": "1.5 billion",
+  "replayed": {
+   "on": 6.103,
+   "off": 6.091,
+   "on_returned": 0.33,
+   "off_returned": 2.153
+  },
+  "modes": [
+   "direct",
+   "direct",
+   "recorded",
+   "replayed",
+   "replayed",
+   "replayed",
+   "replayed",
+   "replayed",
+   "replayed",
+   "replayed",
+   "replayed",
+   "replayed"
+  ]
+ }
+}
