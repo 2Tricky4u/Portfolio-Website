@@ -1332,12 +1332,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
       </div>
       <div>
         <p class="card-title mono">vectors · places</p>
-        <svg class="bk-plane" viewBox="0 0 260 130" role="img" aria-label="Four words as points: cat next to dog, sat next to ran">
-          <line x1="14" y1="116" x2="250" y2="116" /><line x1="14" y1="116" x2="14" y2="8" />
-          <circle cx="66" cy="42" r="4" class="a" /><text x="74" y="46">cat</text>
-          <circle cx="88" cy="60" r="4" class="a" /><text x="96" y="64">dog</text>
-          <circle cx="176" cy="78" r="4" class="b" /><text x="184" y="82">sat</text>
-          <circle cx="198" cy="96" r="4" class="b" /><text x="206" y="100">ran</text>
+        <svg class="bk-svg bk-plane" viewBox="0 0 260 130" role="img" aria-label="Four words as points: cat next to dog, sat next to ran">
+          <line class="axis" x1="14" y1="116" x2="250" y2="116" /><line class="axis" x1="14" y1="116" x2="14" y2="8" />
+          <circle cx="66" cy="42" r="4" class="d-blue" /><text class="s strong" x="74" y="46">cat</text>
+          <circle cx="88" cy="60" r="4" class="d-blue" /><text class="s strong" x="96" y="64">dog</text>
+          <circle cx="176" cy="78" r="4" class="d-amber" /><text class="s strong" x="184" y="82">sat</text>
+          <circle cx="198" cy="96" r="4" class="d-amber" /><text class="s strong" x="206" y="100">ran</text>
         </svg>
         <p class="bk-note">Tokens used alike end up as neighbours.</p>
       </div>
@@ -1527,11 +1527,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
       <div>
         <p class="card-title mono">why add</p>
         <svg class="bk-svg" viewBox="0 0 260 118" role="img" aria-label="A stream of four lanes; one block writes into a lane and a later block reads it">
-          <line class="lane" x1="8" y1="22" x2="252" y2="22" /><line class="lane" x1="8" y1="38" x2="252" y2="38" />
-          <line class="lane" x1="8" y1="54" x2="252" y2="54" /><line class="lane" x1="8" y1="70" x2="252" y2="70" />
-          <line class="w1" x1="58" y1="38" x2="252" y2="38" /><line class="w1" x1="58" y1="92" x2="58" y2="38" />
-          <line class="w2" x1="126" y1="70" x2="252" y2="70" /><line class="w2" x1="126" y1="92" x2="126" y2="70" />
-          <line class="rd" x1="202" y1="38" x2="202" y2="92" />
+          <line class="axis" x1="8" y1="22" x2="252" y2="22" /><line class="axis" x1="8" y1="38" x2="252" y2="38" />
+          <line class="axis" x1="8" y1="54" x2="252" y2="54" /><line class="axis" x1="8" y1="70" x2="252" y2="70" />
+          <line class="a-amber" x1="58" y1="38" x2="252" y2="38" /><line class="a-amber" x1="58" y1="92" x2="58" y2="38" />
+          <line class="a-blue" x1="126" y1="70" x2="252" y2="70" /><line class="a-blue" x1="126" y1="92" x2="126" y2="70" />
+          <line class="leg" x1="202" y1="38" x2="202" y2="92" />
           <rect x="34" y="92" width="48" height="20" rx="4" /><text x="58" y="106">block 1</text>
           <rect x="102" y="92" width="48" height="20" rx="4" /><text x="126" y="106">block 2</text>
           <rect x="178" y="92" width="48" height="20" rx="4" /><text x="202" y="106">block 9</text>
@@ -1540,14 +1540,14 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
       </div>
       <div>
         <p class="card-title mono">what a norm does</p>
-        <svg class="bk-svg" viewBox="0 0 260 118" role="img" aria-label="Three arrows of different lengths, each brought to the same ring without changing direction">
-          <circle class="ring" cx="130" cy="62" r="40" />
-          <line class="before" x1="130" y1="62" x2="146.9" y2="55.8" /><line class="before" x1="130" y1="62" x2="108.8" y2="3.7" /><line class="before" x1="130" y1="62" x2="119.7" y2="90.2" />
-          <line class="after" x1="130" y1="62" x2="167.6" y2="48.3" /><line class="after" x1="130" y1="62" x2="116.3" y2="24.4" /><line class="after" x1="130" y1="62" x2="116.3" y2="99.6" />
-          <circle class="tip" cx="167.6" cy="48.3" r="3" /><circle class="tip" cx="116.3" cy="24.4" r="3" /><circle class="tip" cx="116.3" cy="99.6" r="3" />
-          <circle class="was" cx="146.9" cy="55.8" r="3" /><circle class="was" cx="108.8" cy="3.7" r="3" /><circle class="was" cx="119.7" cy="90.2" r="3" />
+        <svg class="bk-svg" viewBox="0 0 260 124" role="img" aria-label="Three arrows of different lengths, each brought to the same ring without changing direction">
+          <defs><marker id="bk-ah-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="m-amber" /></marker></defs>
+          <circle class="ring" cx="130" cy="66" r="40" />
+          <line class="leg" x1="130" y1="66" x2="146.9" y2="59.8" /><line class="leg" x1="130" y1="66" x2="108.8" y2="7.7" /><line class="leg" x1="130" y1="66" x2="119.7" y2="94.2" />
+          <line class="a-amber" x1="130" y1="66" x2="167.6" y2="52.3" marker-end="url(#bk-ah-amber)" /><line class="a-amber" x1="130" y1="66" x2="116.3" y2="28.4" marker-end="url(#bk-ah-amber)" /><line class="a-amber" x1="130" y1="66" x2="116.3" y2="103.6" marker-end="url(#bk-ah-amber)" />
+          <circle class="was" cx="146.9" cy="59.8" r="3" /><circle class="was" cx="108.8" cy="7.7" r="3" /><circle class="was" cx="119.7" cy="94.2" r="3" />
         </svg>
-        <p class="bk-note">Every arrow keeps its direction and is brought to the same length. Hollow dot: where it ended before.</p>
+        <p class="bk-note">Every arrow keeps its direction and is brought to the same length. Dashed, with a hollow dot: before.</p>
       </div>
     </div>
     <figcaption class="mono">Two sketches. Left: four numbers of the stream as lanes. Right: vectors of two numbers as arrows (level 3 explains that drawing).</figcaption>
@@ -1861,12 +1861,13 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     ends up in a different place in a different sentence.
   </p>
   <figure class="fig">
-    <svg class="bk-svg bk-wide" viewBox="0 0 520 120" role="img" aria-label="The word bank moves towards river in one sentence and towards money in another">
-      <circle class="pt" cx="260" cy="60" r="5" /><text x="260" y="84">bank, from the table</text>
-      <line class="mv" x1="252" y1="56" x2="126" y2="34" /><circle class="tip" cx="120" cy="33" r="4" /><text class="l" x="112" y="22">"the river bank"</text>
-      <text class="n" x="60" y="52">river</text><text class="n" x="150" y="62">shore</text>
-      <line class="mv" x1="268" y1="56" x2="394" y2="34" /><circle class="tip" cx="400" cy="33" r="4" /><text class="l" x="408" y="22">"the bank lent"</text>
-      <text class="n" x="372" y="62">money</text><text class="n" x="462" y="52">loan</text>
+    <svg class="bk-svg bk-wide" viewBox="0 0 520 104" role="img" aria-label="The word bank moves towards river in one sentence and towards money in another">
+      <defs><marker id="bk-ah-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="m-amber" /></marker><marker id="bk-ah-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="m-blue" /></marker></defs>
+      <line class="a-blue" x1="252" y1="62" x2="128" y2="38" marker-end="url(#bk-ah-blue)" /><text class="strong" x="112" y="24">"the river bank"</text>
+      <text class="faint" x="60" y="58">river</text><text class="faint" x="150" y="70">shore</text>
+      <line class="a-amber" x1="268" y1="62" x2="392" y2="38" marker-end="url(#bk-ah-amber)" /><text class="strong" x="408" y="24">"the bank lent"</text>
+      <text class="faint" x="372" y="70">money</text><text class="faint" x="462" y="58">loan</text>
+      <circle class="was" cx="260" cy="66" r="5" /><text x="260" y="92">bank, from the table</text>
     </svg>
     <figcaption class="mono">A sketch of the idea, not a measurement: one row of the table, two sentences, two places.</figcaption>
   </figure>
@@ -2760,14 +2761,14 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
         <tbody>
           {
             ['the', 'cat', 'sat'].map((tok, i) => (
-              <tr class="old">
+              <tr class="unused">
                 <th>{tok}</th>
                 {[0, 1, 2, 3].map((j) => <td>{j <= i ? f3(PROBS[i][j]) : '·'}</td>)}
                 <td class="when">first call</td>
               </tr>
             ))
           }
-          <tr class="new">
+          <tr class="follow">
             <th>on</th>
             {DECODE.probs.map((p) => <td>{f3(p)}</td>)}
             <td class="when">this step</td>
@@ -3173,17 +3174,17 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     <div class="two bk-bend">
       <div>
         <p class="card-title mono">table, then table</p>
-        <svg class="bk-plot" viewBox="0 0 220 110" role="img" aria-label="A straight line">
-          <line class="ax" x1="10" y1="55" x2="210" y2="55" /><line class="ax" x1="110" y1="6" x2="110" y2="104" />
-          <path class="plain" d="M 20 92 L 200 18" />
+        <svg class="bk-svg bk-plot" viewBox="0 0 220 110" role="img" aria-label="A straight line">
+          <line class="axis" x1="10" y1="55" x2="210" y2="55" /><line class="axis" x1="110" y1="6" x2="110" y2="104" />
+          <path class="a-blue nofill" d="M 20 92 L 200 18" />
         </svg>
         <p class="bk-note">Still a straight line: twice the input, twice the output.</p>
       </div>
       <div>
         <p class="card-title mono">table, bend, table</p>
-        <svg class="bk-plot" viewBox="0 0 220 110" role="img" aria-label="A line with several bends">
-          <line class="ax" x1="10" y1="55" x2="210" y2="55" /><line class="ax" x1="110" y1="6" x2="110" y2="104" />
-          <path class="bent" d="M 20 60 C 50 60, 62 66, 78 62 S 104 22, 124 26 S 150 84, 170 70 S 192 40, 200 36" />
+        <svg class="bk-svg bk-plot" viewBox="0 0 220 110" role="img" aria-label="A line with several bends">
+          <line class="axis" x1="10" y1="55" x2="210" y2="55" /><line class="axis" x1="110" y1="6" x2="110" y2="104" />
+          <path class="a-amber nofill" d="M 20 60 C 50 60, 62 66, 78 62 S 104 22, 124 26 S 150 84, 170 70 S 192 40, 200 36" />
         </svg>
         <p class="bk-note">Each hidden unit adds one bend; many of them can follow a curve.</p>
       </div>
@@ -4134,15 +4135,15 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </p>
   <figure class="fig">
     <svg class="bk-svg bk-roof" viewBox="0 0 320 150" role="img" aria-label="Time of a pass against the number of tokens in it: flat while reading the weights decides, rising once the arithmetic decides">
-      <line class="ax" x1="30" y1="135" x2="300" y2="135" /><line class="ax" x1="30" y1="135" x2="30" y2="10" />
-      <line class="thin" x1="30" y1="95" x2="300" y2="95" /><line class="thin" x1="30" y1="135" x2="290" y2="15.4" />
-      <path class="roof" d="M 30 95 L 117 95 L 290 15.4" />
-      <text x="298" y="90" class="e">reading the weights</text><text x="196" y="30" class="e">arithmetic</text>
+      <line class="axis" x1="30" y1="135" x2="300" y2="135" /><line class="axis" x1="30" y1="135" x2="30" y2="10" />
+      <path class="shadow" d="M 30 95 L 117 95 L 290 15.4" />
+      <line class="a-blue thin" x1="30" y1="95" x2="300" y2="95" /><line class="a-amber thin" x1="30" y1="135" x2="290" y2="15.4" />
+      <text x="298" y="90" class="e t-blue">reading the weights</text><text x="196" y="30" class="e t-amber">arithmetic</text>
       <text x="36" y="72" class="s">few tokens:</text><text x="36" y="84" class="s">memory decides</text>
-      <text x="298" y="114" class="e2">many tokens:</text><text x="298" y="126" class="e2">arithmetic decides</text>
-      <text x="165" y="147" class="m">tokens in the pass →</text>
+      <text x="298" y="114" class="e">many tokens:</text><text x="298" y="126" class="e">arithmetic decides</text>
+      <text x="165" y="147">tokens in the pass →</text>
     </svg>
-    <figcaption class="mono">A sketch without a scale. A pass takes whichever of the two is longer; where the lines cross depends on the machine.</figcaption>
+    <figcaption class="mono">A sketch without a scale. The pale band is the time of a pass: whichever of the two lines is higher. Where they cross depends on the machine.</figcaption>
   </figure>
 
   <ExplainerVideo
@@ -5385,7 +5386,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     color: var(--text);
   }
 
-  /* small conceptual figures: example numbers and sketches, said to be so in their captions */
+  /* small conceptual figures: example numbers and sketches, said to be so in their captions.
+     Their palette is that of the drawings of level 3: blue for filled data, amber and blue strokes
+     for the things followed, white dashed lines for what is derived, grey discs, faint axes. */
   .bk-cells {
     display: flex;
     align-items: center;
@@ -5401,14 +5404,24 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     border-radius: 4px;
     text-align: center;
     color: var(--text);
-    background: var(--bg-0);
+    background: var(--bg-2);
   }
 
   .bk-cells span.to {
     border: none;
     background: none;
-    color: var(--teal);
+    color: var(--text-muted);
     min-width: 0;
+  }
+
+  /* the word cards of level 0 keep their first colours: dark cells, teal results */
+  .bk-words .bk-cells span {
+    background: var(--bg-0);
+  }
+
+  .bk-words .bk-cells span.to {
+    background: none;
+    color: var(--teal);
   }
 
   .bk-note {
@@ -5416,48 +5429,6 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     color: var(--text-muted);
     font-size: var(--text-sm) !important;
     line-height: 1.5 !important;
-  }
-
-  .bk-plane,
-  .bk-plot {
-    display: block;
-    width: 100%;
-    max-width: 20rem;
-    height: auto;
-  }
-
-  .bk-plane line,
-  .bk-plot .ax {
-    stroke: var(--border);
-    stroke-width: 1;
-  }
-
-  .bk-plane text {
-    fill: var(--text);
-    font-family: var(--font-mono);
-    font-size: 11px;
-  }
-
-  .bk-plane .a {
-    fill: var(--blue);
-  }
-
-  .bk-plane .b {
-    fill: var(--teal);
-  }
-
-  .bk-plot path {
-    fill: none;
-    stroke-width: 2;
-    stroke-linecap: round;
-  }
-
-  .bk-plot .plain {
-    stroke: var(--text-faint);
-  }
-
-    .bk-plot .bent {
-    stroke: var(--teal);
   }
 
   .bk-svg {
@@ -5468,9 +5439,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     margin: 0 auto;
   }
 
-  .bk-svg.bk-wide,
-  .bk-svg.bk-roof {
+  .bk-svg.bk-wide {
     max-width: 34rem;
+  }
+
+  .bk-svg.bk-roof {
+    max-width: 26rem;
   }
 
   .bk-svg text {
@@ -5480,12 +5454,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     text-anchor: middle;
   }
 
-  .bk-svg text.e {
-    text-anchor: end;
-    fill: var(--text);
+  .bk-svg.bk-roof text {
+    font-size: 9px;
   }
 
-  .bk-svg text.e2 {
+  .bk-svg text.e {
     text-anchor: end;
   }
 
@@ -5493,85 +5466,87 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     text-anchor: start;
   }
 
-  .bk-svg.bk-roof {
-    max-width: 26rem;
-  }
-
-  .bk-svg.bk-roof text {
-    font-size: 9px;
-  }
-
-  .bk-svg text.l,
-  .bk-svg text.n {
+  .bk-svg text.strong {
     fill: var(--text);
   }
 
-  .bk-svg text.n {
+  .bk-svg text.faint {
     fill: var(--text-faint);
   }
 
-  .bk-svg .lane,
-  .bk-svg .ax,
-  .bk-svg .thin,
+  .bk-svg text.t-blue {
+    fill: var(--blue);
+  }
+
+  .bk-svg text.t-amber {
+    fill: var(--amber);
+  }
+
+  .bk-svg .axis {
+    stroke: var(--text-faint);
+    stroke-width: 0.8;
+  }
+
   .bk-svg .ring {
+    fill: var(--bg-2);
     stroke: var(--border);
     stroke-width: 1.5;
+  }
+
+  .bk-svg .leg {
     fill: none;
+    stroke: var(--text);
+    stroke-width: 1.2;
+    stroke-dasharray: 4 3;
+  }
+
+  .bk-svg .a-amber {
+    stroke: var(--amber);
+    stroke-width: 3;
+  }
+
+  .bk-svg .a-blue {
+    stroke: var(--blue);
+    stroke-width: 3;
   }
 
   .bk-svg .thin {
-    stroke: var(--text-faint);
-    stroke-dasharray: 4 4;
-  }
-
-  .bk-svg .w1,
-  .bk-svg .after,
-  .bk-svg .mv {
-    stroke: var(--teal);
     stroke-width: 2;
   }
 
-  .bk-svg .w2 {
-    stroke: var(--amber);
-    stroke-width: 2;
+  .bk-svg .nofill {
+    fill: none;
+    stroke-linecap: round;
   }
 
-  .bk-svg .rd {
-    stroke: var(--teal);
-    stroke-width: 2;
-    stroke-dasharray: 3 3;
+  .bk-svg .m-amber,
+  .bk-svg .d-amber {
+    fill: var(--amber);
   }
 
-  .bk-svg .before {
-    stroke: var(--text-faint);
-    stroke-width: 1.5;
-    stroke-dasharray: 3 3;
+  .bk-svg .m-blue,
+  .bk-svg .d-blue {
+    fill: var(--blue);
   }
 
-  .bk-svg .tip {
-    fill: var(--teal);
+  .bk-svg .shadow {
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.32;
   }
 
   .bk-svg .was {
-    fill: var(--bg-0);
-    stroke: var(--text-muted);
-    stroke-width: 1.5;
-  }
-
-  .bk-svg .pt {
-    fill: var(--text-muted);
+    fill: var(--bg-2);
+    stroke: var(--text);
+    stroke-width: 1.2;
   }
 
   .bk-svg rect {
-    fill: var(--bg-1);
+    fill: var(--bg-2);
     stroke: var(--border);
-  }
-
-  .bk-svg .roof {
-    fill: none;
-    stroke: var(--red);
-    stroke-width: 2.5;
-    stroke-linejoin: round;
   }
 
   .bk-lessons p,
@@ -5609,17 +5584,6 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     gap: 0.3rem;
   }
 
-  .bk-tri tr.old td,
-  .bk-tri tr.old th {
-    color: var(--text-faint);
-  }
-
-  .bk-tri tr.new td,
-  .bk-tri tr.new th {
-    color: var(--text);
-    background: var(--red-dim);
-  }
-
   .bk-tri td.when {
     font-size: var(--text-xs);
     text-align: left;
@@ -5632,21 +5596,26 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     font-size: var(--text-xs);
   }
 
+  .bk-time .read,
+  .bk-time .tok {
+    padding: 0.4rem 0.6rem;
+    border: 1px solid;
+    border-radius: 4px;
+    color: var(--text);
+  }
+
   .bk-time .read {
     flex: 4;
-    padding: 0.4rem 0.6rem;
-    border: 1px solid var(--blue);
-    border-radius: 6px;
-    color: var(--text);
+    border-color: color-mix(in srgb, var(--blue) 55%, var(--border));
+    background: color-mix(in srgb, var(--blue) 10%, var(--bg-1));
   }
 
   .bk-time .tok {
     flex: 1;
     padding: 0.4rem 0;
-    border: 1px solid var(--amber);
-    border-radius: 6px;
     text-align: center;
-    color: var(--text);
+    border-color: color-mix(in srgb, var(--amber) 55%, var(--border));
+    background: color-mix(in srgb, var(--amber) 12%, var(--bg-1));
   }
 
   .bk-time-key {
@@ -5661,7 +5630,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     flex: 4;
   }
 
-    .bk-time-key span:last-child {
+  .bk-time-key span:last-child {
     flex: 7;
   }
 
@@ -5687,16 +5656,16 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   .bk-bars .track {
     display: block;
     height: 0.8rem;
-    background: var(--bg-1);
-    border-radius: 3px;
+    background: var(--bg-2);
+    border-radius: 2px;
   }
 
   .bk-bars .bar {
     display: block;
     height: 100%;
     min-width: 2px;
-    background: var(--teal);
-    border-radius: 3px;
+    background: color-mix(in srgb, var(--blue) 62%, var(--bg-1));
+    border-radius: 2px;
   }
 
   .bk-bars .val {
@@ -5708,6 +5677,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     .bk-bars p {
       grid-template-columns: 6.5rem 1fr 4rem;
     }
+  }
   }
 
 
