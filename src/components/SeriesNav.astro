@@ -1,0 +1,101 @@
+---
+// The four pages on how a language model runs in llama.cpp, in reading order. Shown under the title of each
+// of them (ProseLayout's header-extra slot) with the current page marked, so a reader who lands on any one of
+// them sees where it sits and where to go next.
+interface Props {
+  current: 'token-to-logit' | 'llama-cpp' | 'ggml' | 'atlas';
+}
+const { current } = Astro.props;
+
+const SERIES = [
+  { id: 'token-to-logit', n: '', href: '/explainer/llms/token-to-logit/', title: 'Token to Logit', what: 'what the model computes' },
+  { id: 'llama-cpp', n: '1', href: '/explainer/llama-cpp/', title: 'Inside llama.cpp', what: 'the program that runs it' },
+  { id: 'ggml', n: '2', href: '/explainer/llama-cpp/ggml/', title: 'Inside ggml', what: 'the library that does the arithmetic' },
+  { id: 'atlas', n: '3', href: '/explainer/llama-cpp/atlas/', title: 'The llama.cpp atlas', what: 'the source as a map' },
+] as const;
+---
+
+<nav class="series" aria-label="The series">
+  <p class="series-head mono">one series, read in this order: Token to Logit, then Inside llama.cpp in three parts</p>
+  <ol>
+    {
+      SERIES.map((s) => (
+        <li class:list={{ here: s.id === current }}>
+          {s.id === current ? (
+            <span aria-current="page">
+              <span class="t">{s.n && <span class="n mono">{s.n} · </span>}{s.title}</span>
+              <span class="w">{s.what}</span>
+            </span>
+          ) : (
+            <a href={s.href}>
+              <span class="t">{s.n && <span class="n mono">{s.n} · </span>}{s.title}</span>
+              <span class="w">{s.what}</span>
+            </a>
+          )}
+        </li>
+      ))
+    }
+  </ol>
+</nav>
+
+<style>
+  .series {
+    margin: 0 0 var(--space-5);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-1);
+  }
+  .series-head {
+    margin: 0 0 var(--space-2);
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  li > a,
+  li > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    height: 100%;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    text-decoration: none;
+    color: var(--text-muted);
+    transition: border-color var(--transition-fast);
+  }
+  li > a:hover,
+  li > a:focus-visible {
+    border-color: var(--text-faint);
+    color: var(--text);
+  }
+  li.here > span {
+    border-color: var(--red);
+    color: var(--text);
+  }
+  .t {
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  .n {
+    color: var(--text-faint);
+    font-weight: 400;
+  }
+  .w {
+    font-size: var(--text-xs);
+    color: var(--text-faint);
+  }
+  @media (max-width: 720px) {
+    ol {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>

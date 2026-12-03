@@ -11,8 +11,9 @@
 //   - the run is examples/simple on stories260K.gguf, traced by probes/run_trace.cpp
 //     (run-stories260k.json) with its own log (run-log.txt); the file layout is read by
 //     probes/gguf_layout.py (gguf-stories260k.json).
-// Not listed in src/data/writeups.ts yet: the page is not announced until asked.
+// Listed among the writeups through src/data/writeups.ts, with the other pages of the series.
 import ProseLayout from '../../../layouts/ProseLayout.astro';
+import SeriesNav from '../../../components/SeriesNav.astro';
 import Callout from '../../../components/Callout.astro';
 import InLlamaCpp from '../../../components/InLlamaCpp.astro';
 import Where from '../../../components/llamacpp/Where.astro';
@@ -26,11 +27,12 @@ import { REFS, at, COMMIT, COMMIT_DATE } from '../../../data/llamacpp/refs';
 import run from '../../../data/llamacpp/run-stories260k.json';
 import gguf from '../../../data/llamacpp/gguf-stories260k.json';
 import runLog from '../../../data/llamacpp/run-log.txt?raw';
+import trace from '../../../data/ggml/trace-stories260k.json';
 import atlas from '../../../../public/explainers/llama-cpp-atlas/views.json';
 
 const n = (x: number) => Math.round(x).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const ms = (x: number) => (x < 0.1 ? x.toFixed(2) : x.toFixed(1));
-const TOKEN_TO_LOGIT = '/explainer/llms/test/';
+const TOKEN_TO_LOGIT = '/explainer/llms/token-to-logit/';
 
 // -- level 0: where the code is -----------------------------------------------------------------
 const rowLines = (row: string) => PARTS.filter((p) => p.row === row && p.id !== 'ui').reduce((a, p) => a + p.lines, 0);
@@ -215,6 +217,10 @@ const BRICKS: [string, string, string][] = [
   ['build_logits', 'llm_graph_context::build_logits', 'adds the output head to the graph, unless only a pooled vector is wanted'],
 ];
 
+// one block of the run's graph, node by node (the first pass, as recorded for part 2)
+const BLOCK0 = trace.passes[0].nodes.filter((x) => x.group === 0).map((x) => ({ op: x.op.toLowerCase(), name: x.name, computes: x.kind === 'compute' }));
+const block0Computes = BLOCK0.filter((x) => x.computes).length;
+
 // -- level 7 ------------------------------------------------------------------------------------
 const SAMPLERS = [
   'greedy', 'dist', 'top_k', 'top_p', 'min_p', 'typical', 'temp', 'temp_ext', 'xtc', 'top_n_sigma', 'mirostat',
@@ -279,11 +285,12 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   title="Inside llama.cpp"
   description="How the program that runs a language model is put together: the repository of llama.cpp from the top down, followed through one real run, with figures you can step through."
   kicker="// explainer · llama.cpp"
-  meta={['part 1 of 3: llama.cpp, top down', `master ${COMMIT}`, 'one real run']}
+  meta={['part 1 of 3: llama.cpp, top down', 'one real run']}
   backHref="/writeups/"
   backLabel="writeups"
   variant="writeup"
 >
+  <SeriesNav slot="header-extra" current="llama-cpp" />
   <p>
     You give a program a model file and a prompt, and text comes back. <a href={TOKEN_TO_LOGIT}>Token
     to Logit</a> explained what the model computes in between. This page is about the program that
@@ -296,8 +303,8 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     the prompt <span class="mono">Once upon a time</span>. The run is over in {ms(timelineAll)}
     milliseconds, and on the processor it goes through the same code a large model would. Every
     number on the page was printed by that run, by a small probe built around it, or counted in
-    the source at one fixed commit (<span class="mono">{COMMIT}</span>, {COMMIT_DATE}). Here is the
-    text it printed, cut mid-sentence because twelve tokens is all it was asked for:
+    the source; the box at the end says how. Here is the text the run printed, cut mid-sentence
+    because twelve tokens is all it was asked for:
   </p>
   <p class="run-out mono">{run.prompt}<span class="llama">{printed}</span></p>
   <p>
@@ -389,7 +396,7 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </p>
   <RepoMap>
     Point at a part, or tab to it, to see what it is. The parts it uses get a blue edge, the parts that use it an amber one.
-    Sizes are lines of source at commit {COMMIT}.
+    Sizes are lines of source.
   </RepoMap>
   <p class="to-atlas">
     This map was drawn by reading. <a href="/explainer/llama-cpp/atlas/">The atlas</a> is the same map
@@ -635,10 +642,6 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
       deprecated ({at('llama_decode@h')}): the text of the mark says to use <code>llama_process</code> with
       <code>LLAMA_PROCESS_TYPE_DECODE</code>. This page uses only the current calls.
     </p>
-    <p>
-      The trace of the run was made by a copy of the example with a clock around each call
-      (<span class="mono">probes/run_trace.cpp</span> in the explainers repository), built against the same commit.
-    </p>
   </InLlamaCpp>
 
   <p class="carry">
@@ -876,7 +879,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </figure>
   <p>
     The model object holds the tensor's name, its shape and that address, and no copy of its
-    bytes. They come from the disk when they are first touched, and stay shared with any other
+    bytes. The system reads them in from the disk, and llama.cpp asks it to do so ahead of the
+    first pass (<a href={`/explainer/llama-cpp/ggml/#pages`}>part 2, level 8</a> watches the pages arrive); they stay
+    shared with any other
     program that maps the same file. That, and a file of 1.2 megabytes, is why loading took
     {ms(run.ms.load)} ms.
   </p>
@@ -942,9 +947,6 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
         <code>llama_model_quantize</code> ({at('llama_model_quantize')}), called by <span class="mono">llama-quantize</span>.
       </li>
     </ul>
-    <p class="note mono">
-      The layout of the two files was read with probes/gguf_layout.py, which uses nothing but the format's description.
-    </p>
   </InLlamaCpp>
 
   <p class="carry">
@@ -1027,7 +1029,7 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     weights; <a href={`${TOKEN_TO_LOGIT}#level-4`}>Token to Logit, level 4</a> works that out. The
     scratch space is the surprise: 0.02 MiB, because an intermediate result is thrown away as
     soon as nothing needs it any more, and its place is used again. Working that out is ggml's
-    job, and the subject of part 2.
+    job: <a href="/explainer/llama-cpp/ggml/#level-5">part 2, level 5</a> lays out this very pass.
   </p>
 
   <h3 id="reserve">Measured in advance</h3>
@@ -1199,9 +1201,8 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
         for generation; both default to 4.
       </li>
       <li>
-        The refusal of the text was measured by <span class="mono">probes/batch_fit.cpp</span> in the explainers
-        repository, built against the same commit, on the same model: a context of 256 cells, pieces of 32 tokens, 200
-        cells filled first. The trial is <code>llama_kv_cache::prepare</code> ({at('llama_kv_cache::prepare')}): for each
+        The refusal of the text was measured on the same model with a context of 256 cells, pieces of 32 tokens, and
+        200 cells filled first. The trial is <code>llama_kv_cache::prepare</code> ({at('llama_kv_cache::prepare')}): for each
         piece it finds a slot and writes the piece down, then it restores every cell in reverse order. The time
         is the median of five runs; the comparison is of the bytes of <code>llama_state_get_data</code> before and after,
         and of the next token's 512 scores against a context that was never refused.
@@ -1288,17 +1289,41 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     work is.
   </p>
   <p>
-    Each brick, in turn, is a handful of calls to ggml that each add one operation to the
-    graph. The two lines of the figure that call ggml directly, the two additions, show what
-    the bricks are made of. Thirteen lines of builder become the 164 operations of the run.
-  </p>
-  <p>
     This is a choice, and the best-known library of model code made the opposite one on
     purpose. Hugging Face's transformers keeps everything a model needs in that model's own
     file, so that attention is, in the words of
     <a href="https://huggingface.co/blog/transformers-design-philosophy">its design note</a>,
     "more or less copied over 50 times". To read one model there, you open one file. Here you
     open two, the model's file and the bricks, and in exchange a fix to attention is made once.
+  </p>
+  <p>
+    Each brick, in turn, is a handful of calls to ggml that each add one operation to the
+    graph. The two lines of the figure that call ggml directly, the two additions, show what
+    the bricks are made of. Thirteen lines of builder become the 164 operations of the run.
+  </p>
+  <p>
+    If you've read <a href={`${TOKEN_TO_LOGIT}#level-10`}>Token to Logit</a>, 164 may look like a lot:
+    it counts sixteen operations per block. Both are right; they count different things. Token
+    to Logit counts the steps of the computation. The graph counts every node ggml has to write
+    down to do them. Here is the first block of the run's graph, node by node, in the order it
+    runs:
+  </p>
+  <figure class="fig">
+    <ol class="block-nodes mono">
+      {BLOCK0.map((x) => <li class:list={{ computes: x.computes }} title={x.name}>{x.op}</li>)}
+    </ol>
+    <figcaption class="mono">
+      Block 0 of the graph of the run's first pass, {BLOCK0.length} nodes. A solid box computes; a dashed one is a
+      view, a reshape or a permute, a new header on bytes that already exist. Blocks 1 to 4 are the same.
+    </figcaption>
+  </figure>
+  <p>
+    Twelve of the {BLOCK0.length} compute nothing: they read the same bytes another way. Of the
+    other {block0Computes}, the normalisation and its gain are two nodes each time, writing the key and
+    the value into the cache are two more (<span class="mono">set_rows</span>), and the attention,
+    scores, mask, softmax and weighted sum, is a single fused one. Five blocks of {BLOCK0.length}, four
+    nodes at the start, three at the end, and two in the last block that keep only the row whose
+    scores are wanted: 164.
   </p>
   <p>
     After the architecture's own part, the library adds a short tail that is the same for
@@ -1669,7 +1694,7 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </div>
     <figcaption class="mono">
       Places in src/ where a function of ggml is called, by kind: {n(asksAll)} places, {asksFns} different functions. Counted
-      on the text of the source at commit {COMMIT}; the grouping by kind is this page's, made from the names.
+      on the text of the source; the grouping by kind is this page's, made from the names.
     </figcaption>
   </figure>
   <p>
@@ -1680,14 +1705,14 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   <p>So libllama needs six things from below, and each is a question this page left open:</p>
   <figure class="fig">
     <div class="asks">
-      <div class="card blue"><p class="card-title">a file reader</p><p>Level 3 used it. How is the format parsed, and what is a tensor before it has bytes?</p></div>
-      <div class="card blue"><p class="card-title">tensors and operations</p><p>Level 6 added 164 of them. What is one, in memory? What does adding an operation do?</p></div>
-      <div class="card blue"><p class="card-title">a graph</p><p>Level 5 built one and kept it. In what order does it run, and how is that known?</p></div>
-      <div class="card blue"><p class="card-title">buffers</p><p>Levels 3 and 4 made them for the weights and the cache. What is a buffer on a device that is not the processor?</p></div>
-      <div class="card blue"><p class="card-title">a scheduler and allocators</p><p>Level 4 measured a pass at 0.02 MiB. How is that computed, and who decides which device runs each operation?</p></div>
-      <div class="card blue"><p class="card-title">backends</p><p>Level 5 ended in "the backend runs the operations". What does one look like, and what does a second one change?</p></div>
+      <div class="card blue"><p class="card-title">tensors and operations</p><p>Level 6 added 164 of them. What is one, in memory? What does adding an operation do?</p><p class="card-sub mono"><a href={`/explainer/llama-cpp/ggml/#level-1`}>part 2, level 1</a></p></div>
+      <div class="card blue"><p class="card-title">a graph</p><p>Level 5 built one and kept it. In what order does it run, and how is that known?</p><p class="card-sub mono"><a href={`/explainer/llama-cpp/ggml/#level-2`}>part 2, level 2</a></p></div>
+      <div class="card blue"><p class="card-title">buffers</p><p>Levels 3 and 4 made them for the weights and the cache. What is a buffer on a device that is not the processor?</p><p class="card-sub mono"><a href={`/explainer/llama-cpp/ggml/#level-3`}>part 2, level 3</a></p></div>
+      <div class="card blue"><p class="card-title">backends</p><p>Level 5 ended in "the backend runs the operations". What does one look like, and what does a second one change?</p><p class="card-sub mono"><a href={`/explainer/llama-cpp/ggml/#level-4`}>part 2, levels 4 and 7</a></p></div>
+      <div class="card blue"><p class="card-title">allocators and a scheduler</p><p>Level 4 measured a pass at 0.02 MiB. How is that computed, and who decides which device runs each operation?</p><p class="card-sub mono"><a href={`/explainer/llama-cpp/ggml/#level-5`}>part 2, levels 5 and 6</a></p></div>
+      <div class="card blue"><p class="card-title">a file reader</p><p>Level 3 used it. What is a tensor before it has bytes, and how do the bytes of the file become a tensor's?</p><p class="card-sub mono"><a href={`/explainer/llama-cpp/ggml/#has-bytes`}>part 2, levels 1 and 8</a></p></div>
     </div>
-    <figcaption class="mono">The six things libllama takes from ggml. Part 2 takes them in this order.</figcaption>
+    <figcaption class="mono">The six things libllama takes from ggml, in the order part 2 answers them.</figcaption>
   </figure>
 
   <h3 id="next">Next</h3>
@@ -1842,6 +1867,30 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   .two,
   .three,
   .four,
+  .block-nodes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .block-nodes li {
+    margin: 0 !important;
+    padding: 1px 7px;
+    border: 1px dashed var(--border);
+    border-radius: 5px;
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+
+  .block-nodes li.computes {
+    border: 1px solid var(--text-faint);
+    background: var(--bg-2);
+    color: var(--text);
+  }
+
   .asks {
     display: grid;
     gap: var(--space-3);

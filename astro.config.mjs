@@ -45,6 +45,8 @@ export default defineConfig({
     // bare /writeups path, so the target must be /writeups/ to avoid a loop.
     '/writeups.html': '/writeups/',
     '/blog/post1': '/writeups/practical-binary-analysis-ch1/',
+    // Token to Logit was first published under a working name.
+    '/explainer/llms/test': '/explainer/llms/token-to-logit/',
   },
   markdown: {
     shikiConfig: {

@@ -47,8 +47,9 @@
 // probes/ggml_card_graph_states_shape.py (src/data/ggml/card-graph-states.json).
 // Names and file:line locations are in src/data/ggml/refs.ts, checked against a checkout of
 // upstream master 94f3af3d0 by probes/check_refs.py.
-// Not listed in src/data/writeups.ts: reached from part 1.
+// Listed among the writeups through src/data/writeups.ts, with the other pages of the series.
 import ProseLayout from '../../../layouts/ProseLayout.astro';
+import SeriesNav from '../../../components/SeriesNav.astro';
 import Callout from '../../../components/Callout.astro';
 import InLlamaCpp from '../../../components/InLlamaCpp.astro';
 import ExplainerVideo from '../../../components/ExplainerVideo.astro';
@@ -80,6 +81,7 @@ import { COMMIT, COMMIT_DATE } from '../../../data/llamacpp/refs';
 const n = (x: number) => Math.round(x).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const PART1 = '/explainer/llama-cpp/';
 const ATLAS = '/explainer/llama-cpp/atlas/';
+const TTL = '/explainer/llms/token-to-logit/';
 
 // -- the small program -----------------------------------------------------------------------------
 // the part of the source between "[1]" and "[6]": the calls, without what only prints
@@ -652,11 +654,12 @@ const label = (key: string) => key.split('@')[0];
   title="Inside ggml"
   description="The tensor library under llama.cpp, level by level: a tensor header, a graph, a buffer, a backend, the two allocators, the scheduler and the bytes, followed through a forty-line program and one real run."
   kicker="// explainer · llama.cpp · part 2"
-  meta={['part 2 of 3: ggml, level by level', `master ${COMMIT}`, 'one small program, one real run']}
+  meta={['part 2 of 3: ggml, level by level', 'one small program, one real run']}
   backHref={PART1}
   backLabel="inside llama.cpp"
   variant="writeup"
 >
+  <SeriesNav slot="header-extra" current="ggml" />
   <p>
     <a href={PART1}>Part 1</a> followed a prompt through llama.cpp and stopped at a line. Above that
     line, llama.cpp decides what to compute: which operations, on which weights, in which order.
@@ -668,17 +671,17 @@ const label = (key: string) => key.split('@')[0];
     We'll take ggml apart from the smallest thing it has, a record of {H} bytes that describes one
     tensor, up to the object that runs a whole graph, and then go down again to the memory under
     all of it. Two things come along the whole way. The first is a program of forty lines that
-    uses ggml and nothing else: six tensors, small enough to draw every byte. The second is the
-    run of part 1, the model <span class="mono">stories260K</span> on the prompt
+    uses ggml and nothing else: six tensors, small enough to draw every byte. The second is
+    <a href={`${PART1}#run`}>the run of part 1</a>, the model <span class="mono">stories260K</span> on the prompt
     <span class="mono">Once upon a time</span>, recorded this time from inside ggml, one operation
     at a time.
   </p>
   <p>
     Every number on the page was printed by a program, those two or small probes built around
-    them, all from the same commit as part 1 (<span class="mono">{COMMIT}</span>, {COMMIT_DATE}).
-    A few levels add measurements from a machine with a graphics card, and say so. Function names are part of the subject, so they
-    appear in the text; where they live in the source is in the closed sections marked
-    <span class="src mono">in the source</span>.
+    them. A few levels also show the same calls on a graphics chip or a graphics card, and say
+    which; the box at the end of the page says how and where it was all recorded. Function names
+    are part of the subject, so they appear in the text; where they live in the source is in the
+    closed sections marked <span class="src mono">in the source</span>.
   </p>
 
   <nav class="toc mono" aria-label="Contents">
@@ -688,6 +691,7 @@ const label = (key: string) => key.split('@')[0];
     <a href="#real-run">the same, at real size</a>
     <a href="#structs">what points at what</a>
     <a href="#ladder">the ladder</a>
+    <a class="impl" href="#source-0">in the source</a>
     <a class="lvl" href="#level-1">1 · A tensor is a header</a>
     <a href="#header">336 bytes</a>
     <a href="#context">a context is a pool</a>
@@ -798,7 +802,7 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 0.2. The sizes, offsets and numbers are those of the small program below and of the run of part 1. On this machine the device is the processor, so its buffers are ordinary memory too."
+    caption="Clip 0.2. The sizes, offsets and numbers are those of the small program below and of the run of part 1. Here the device is the processor, so its buffers are ordinary memory too."
   />
 
   <p>
@@ -882,7 +886,7 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 0.3, second part. A recording: the three commands were run as shown. The middle one prints what ggml's own ggml_graph_print prints."
+    caption="Clip 0.3, second part. Three commands; the middle one prints what ggml's own ggml_graph_print prints."
   />
 
   <p>
@@ -901,7 +905,7 @@ const label = (key: string) => key.split('@')[0];
       <table>
         <thead><tr><th></th><th>the small program</th><th>one pass of stories260K, five tokens</th></tr></thead>
         <tbody>
-          <tr><td>tensors that are given</td><td class="mono">{hello.graph_built.leafs.length}</td><td class="mono">{st.n_leafs}: {st.leafs.weight} weights, {st.leafs.cache} of the cache, {st.leafs.input} inputs</td></tr>
+          <tr><td>tensors that are given</td><td class="mono">{hello.graph_built.leafs.length}</td><td class="mono">{st.n_leafs}: {st.leafs.weight} weights, {st.leafs.cache} of the <a href={`${TTL}#level-4`}>cache</a>, {st.leafs.input} inputs</td></tr>
           <tr><td>nodes of the graph</td><td class="mono">{hello.graph_built.n_nodes}</td><td class="mono">{st.n_nodes}</td></tr>
           <tr><td>kinds of operation</td><td class="mono">4</td><td class="mono">{ops.length}</td></tr>
           <tr><td>buffer of the weights</td><td class="mono">{n(hello.weights_buffer.size)} bytes</td><td class="mono">{n(buf('weights').size)} bytes</td></tr>
@@ -926,8 +930,13 @@ const label = (key: string) => key.split('@')[0];
 
   <p>
     Now the whole machine in one picture. Watch for two things: there are three buffers, and the
-    work comes at three rhythms. Some of it happens once, when the model and the context are made;
-    some again whenever the graph changes; and on every pass, only the computing:
+    work comes at three rhythms. Some of it happens once, when the model and
+    <a href={`${PART1}#context`}>part 1's context</a> are made; some again whenever the graph
+    changes; and on every pass, only the computing. (Part 1 sorted the same run into
+    <a href={`${PART1}#rhythms`}>four rhythms</a>, seen from above the line. From below it, its
+    first three, once per process, per model and per context, are the one lane "once"; its last,
+    once per token, splits in two: a pass that needs a new graph, and a pass that keeps the last
+    one.) Here is the machine:
   </p>
 
   <ExplainerVideo
@@ -939,9 +948,10 @@ const label = (key: string) => key.split('@')[0];
   />
 
   <p>
-    The twelve bars at the end are the point. The first two passes built a graph. The ten after
-    them reused the second one and only computed, in about {steady.toFixed(2)} ms each. Generating
-    text is that last box, again and again.
+    The twelve bars at the end are the point. The first two passes built a graph, one for a
+    <a href={`${TTL}#batch`}>batch</a> of five tokens and one for the first batch of one. The ten
+    after them reused the second one and only computed, in about {steady.toFixed(2)} ms each.
+    Generating text is that last box, again and again.
   </p>
 
   <p>
@@ -960,8 +970,8 @@ const label = (key: string) => key.split('@')[0];
   <p>
     See how each block puts its results in the same places as the block before? That is how
     {n(st.bytes_results + st.bytes_inputs)} bytes get through {n(buf('compute').size)}: the buffer
-    only has to be as large as the busiest moment of the pass, when the input of the feed-forward
-    part and three of its results are alive at once.
+    only needs room for the results alive at the same time, and the most there ever are is the
+    input of the feed-forward part and three of its results.
   </p>
 
   <h3 id="structs">What points at what</h3>
@@ -976,7 +986,7 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 0.6. Field names as in the source at this commit. A table of functions shows a few of its entries, and a struct that has more fields than shown ends with three dots. The small numbers are the levels of this page."
+    caption="Clip 0.6. Field names as in the source. A table of functions shows a few of its entries, and a struct that has more fields than shown ends with three dots. The small numbers are the levels of this page."
   />
 
   <p>
@@ -997,7 +1007,7 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 0.7. Lines counted in the source at this commit. A line joins a level to the file that holds the definitions this page cites for it."
+    caption="Clip 0.7. Lines counted in the source. A line joins a level to the file that holds the definitions this page cites for it."
   />
 
   <p>
@@ -1013,8 +1023,8 @@ const label = (key: string) => key.split('@')[0];
       The declarations come from three public headers: <span class="mono">ggml.h</span> (tensors, operations,
       graphs), <span class="mono">ggml-alloc.h</span> (the allocators) and <span class="mono">ggml-backend.h</span>
       (buffers, backends, the scheduler). The file also has a second half that only prints, left out here. Built with
-      <span class="mono">gcc</span> against the libraries of a build of commit {COMMIT}:
-      <span class="mono">libggml</span>, <span class="mono">libggml-base</span> and <span class="mono">libggml-cpu</span>.
+      <span class="mono">gcc</span> against three libraries of ggml: <span class="mono">libggml</span>,
+      <span class="mono">libggml-base</span> and <span class="mono">libggml-cpu</span>.
     </p>
   </InLlamaCpp>
 
@@ -1049,10 +1059,12 @@ const label = (key: string) => key.split('@')[0];
   />
 
   <p>
-    Three hands, then. Whoever creates the tensor writes what it is and how it is computed. An
-    allocator writes where its bytes are. And computing the tensor changes no field at all: the
-    arithmetic writes the bytes, never the header. Here are the {H} bytes to scale, so you can
-    see which fields take the room:
+    Follow the tensor <code>h</code> through it. The first hand writes f32, 3 × 2, MUL_MAT and
+    the two headers it reads, <code>W1</code> and <code>x</code>, and leaves
+    <code>buffer</code> and <code>data</code> empty. The second hand writes only those two. When
+    <code>h</code> is computed, its six numbers land in the block at the right while the bar
+    above doesn't move. Here are the {H} bytes to scale, so you can see which fields take the
+    room:
   </p>
 
   <Header>
@@ -1069,7 +1081,8 @@ const label = (key: string) => key.split('@')[0];
   <p>
     The shape needs a word, because it isn't written the way a paper writes it. A tensor always
     has four axes: a vector of 64 numbers is 64 × 1 × 1 × 1. And the first axis is the one that
-    moves fastest in memory, so <code>W1</code>, which a paper would call "3 rows of 4", is
+    moves fastest in memory, the order <a href={`${TTL}#shapes`}>Token to Logit</a> writes its
+    shapes in, so <code>W1</code>, which a paper would call "3 rows of 4", is
     <span class="mono">4 × 3</span> here: 4 numbers, then the next 4, then the next 4. Two
     fields say all of this, <code>ne</code> (how many elements along each axis) and
     <code>nb</code> (how many bytes one step along each axis is):
@@ -1119,6 +1132,51 @@ const label = (key: string) => key.split('@')[0];
     with the flag <code>no_alloc</code>, headers only, and so does everything on this page from
     here on.
   </p>
+  <p>
+    One word, two things. This pool is ggml's context, <code>ggml_context</code>. The context of
+    part 1 is llama.cpp's, <code>llama_context</code>: the object a program makes from a model to
+    run passes with (<a href={`${PART1}#context`}>part 1, level 4</a>). This page needs both.
+    Here a ggml context only ever holds headers; when the page speaks of the context being made
+    for the run, holding the cache or reserving, it means llama.cpp's. The two meet because
+    llama.cpp's objects keep their headers in ggml contexts of their own:
+  </p>
+  <figure class="fig">
+    <div class="three">
+      <div class="card amber">
+        <p class="card-title">the model</p>
+        <p class="card-sub mono">llama_model</p>
+        <p>
+          One ggml context per buffer type, with the headers of the weights. The file reader makes
+          them while it loads; the model keeps them as long as it lives.
+        </p>
+      </div>
+      <div class="card violet">
+        <p class="card-title">the cache</p>
+        <p class="card-sub mono">llama_kv_cache, in llama_context</p>
+        <p>
+          One ggml context per buffer type, with the headers of the cache: in the run, the
+          {cacheLeafs.length} tensors of keys and values.
+        </p>
+      </div>
+      <div class="card blue">
+        <p class="card-title">a graph</p>
+        <p class="card-sub mono">llm_graph_result, in llama_context</p>
+        <p>
+          One ggml context per graph result, holding the graph itself and the headers of its
+          nodes and inputs. It starts again from its beginning for every new graph (level 9).
+        </p>
+      </div>
+    </div>
+    <figcaption class="mono">
+      Who owns the ggml contexts of the run. The model owns those of the weights; llama.cpp's context owns the cache's
+      and the graphs'. All of them are made with no_alloc: headers only.
+    </figcaption>
+  </figure>
+  <p>
+    Read the cards by how long each pool lives: the weights' as long as the model, the cache's as
+    long as llama.cpp's context, a graph's only until the next new graph. A new graph is written
+    into its own pool, next to headers that stay where they are.
+  </p>
 
   <p>
     However you ask for a tensor, as a new one, as a view or as the result of an operation, one
@@ -1155,10 +1213,12 @@ const label = (key: string) => key.split('@')[0];
     caption="Clip 1.5. A view is a second header over bytes that already exist. Reshaping, slicing and reordering axes each write a new header and move no number."
   />
   <p>
-    Reshaping, slicing and reordering axes all make views, and none of them moves a number. The
-    obvious question: if three headers share these bytes, which one frees them? None. A header
-    owns no memory, so forgetting it frees nothing; the bytes belong to a buffer and go when the
-    buffer goes (level 3). Here are the three headers of the real pass, side by side:
+    Look at the arrows of the third header. Its <code>src</code> points at the second, the view
+    it was made from, but its <code>view_src</code> goes past it to the first. However many views
+    are stacked, each names the tensor that owns the bytes, as clip 1.4 promised. The obvious
+    question: if three headers share these bytes, which one frees them? None. A header owns no
+    memory, so forgetting it frees nothing; the bytes belong to a buffer and go when the buffer
+    goes (level 3). Here are the three headers of the real pass, side by side:
   </p>
 
   <figure class="fig">
@@ -1229,14 +1289,15 @@ const label = (key: string) => key.split('@')[0];
   />
   <p>
     The last state is drawn from the source, not printed: that program runs no graph, so no
-    allocator ever comes to give its view a buffer. Here is the program itself:
+    allocator ever comes to give its view a buffer. Here is the program itself, printing the
+    states:
   </p>
   <ExplainerVideo
     slug="ggml-tensor-run"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 1.8. A recording: the commands were run as shown. A program of about ninety lines prints the fourteen fields, the pool filling by 368 bytes at a time, and five headers over 96 bytes of which none was moved."
+    caption="Clip 1.8. A program of about ninety lines prints the fourteen fields, the pool filling by 368 bytes at a time, and five headers over 96 bytes of which none was moved."
   />
   <p>
     Watch the context grow by {hello.tensor_overhead} bytes per header, and five headers end up
@@ -1322,11 +1383,11 @@ const label = (key: string) => key.split('@')[0];
   />
 
   <p>
-    Nothing ran. Shouldn't <code>h</code> hold 1, −1 and 8 by now? It holds nothing; it doesn't
-    even have a place for them yet. Each call wrote one header and recorded in it which operation
-    produces the tensor and which headers it reads. After five calls the whole computation
-    exists, as pointers from each result back to its inputs. What is missing is an order. The
-    same build, to step through:
+    Watch the counter: no number is computed in all five calls, while the pool grows by
+    {hello.tensor_overhead} bytes each time. Shouldn't <code>h</code> hold 1, −1 and 8 by now? It
+    doesn't even have a place for them yet. And see which way the arrows point: from each result
+    back to what it reads, while the numbers will one day flow the other way. What is missing is
+    an order. The same build, to step through:
   </p>
 
   <GraphBuild>
@@ -1427,7 +1488,7 @@ const label = (key: string) => key.split('@')[0];
 
   <p>
     The five rows are the same pattern five times: that is the loop over blocks in the model's
-    builder, seen from below. Three things are worth a second look.
+    <a href={`${PART1}#builder`}>builder</a>, seen from below. Three things are worth a second look.
   </p>
   <ul>
     <li>
@@ -1480,6 +1541,14 @@ const label = (key: string) => key.split('@')[0];
       enough for this model; ggml has about a hundred.
     </figcaption>
   </figure>
+  <p>
+    Here only their headers matter. What they do to the numbers is Token to Logit's subject:
+    RMS_NORM is the <a href={`${TTL}#level-2`}>normalisation</a> of a block, ROPE the
+    <a href={`${TTL}#rope`}>rotation</a> of positions, FLASH_ATTN_EXT the whole
+    <a href={`${TTL}#level-3`}>attention</a> done as one operation
+    (<a href={`${TTL}#flash`}>flash attention</a>), SWIGLU the activation of the
+    <a href={`${TTL}#level-5`}>feed-forward part</a>.
+  </p>
 
   <p>And the program that printed all of it:</p>
   <ExplainerVideo
@@ -1487,7 +1556,7 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 2.8. A recording: the commands were run as shown. A program of about a hundred lines prints what each call adds, the two lists, the readers of every header, and the five bits before and after the walk."
+    caption="Clip 2.8. A program of about a hundred lines prints what each call adds, the two lists, the readers of every header, and the five bits before and after the walk."
   />
 
   <InLlamaCpp id="source-2" tag="in the source" title="the graph structure, the operation functions and the walk">
@@ -1538,8 +1607,8 @@ const label = (key: string) => key.split('@')[0];
   </Thread>
 
   <p>
-    Level 2 ended on a graph that knows no bytes. So where are the numbers? In the whole run of
-    part 1, they sit in exactly three blocks of memory:
+    Level 2 ended on a graph that knows no bytes. So where are the numbers? In the run of part 1,
+    the numbers of the model and of its passes sit in three blocks of memory:
   </p>
 
   <ExplainerVideo
@@ -1547,13 +1616,17 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 3.1. The numbers of a run live in three blocks of bytes, the buffers. Every header points into one of them, and nothing else in ggml holds a number."
+    caption="Clip 3.1. The numbers of a run live in three blocks of bytes, the buffers, and every header points into one of them."
   />
 
   <p>
-    Every header points into one of them, and nothing else in ggml holds a number. Those blocks
-    are <strong>buffers</strong>. This level is about where they come from and how a header comes
-    to point into one.
+    Watch the threads drop from the squares: {st.leafs.weight} weights into the first block,
+    {st.leafs.cache} tensors of the cache into the second, {st.leafs.input} inputs into the third,
+    and then the computed nodes, many of them landing on the same place of the compute buffer one
+    after another. Those blocks are <strong>buffers</strong>. There is a fourth, small one, where
+    llama.cpp copies the scores for the program; <a href={`${PART1}#holds`}>part 1</a> draws all
+    four. No header points into it, so this page leaves it out. This level is about where buffers
+    come from and how a header comes to point into one.
   </p>
 
   <h3 id="buffer-type">A recipe and a block</h3>
@@ -1665,7 +1738,7 @@ const label = (key: string) => key.split('@')[0];
     caption="Clip 3.4. A program never writes into a tensor by hand. It hands its numbers to one function, which finds the buffer in the header and asks that buffer to take them."
   />
   <p>
-    Call, header, the buffer's own function, bytes. On this machine <code>set_tensor</code> ends
+    Call, header, the buffer's own function, bytes. On the processor <code>set_tensor</code> ends
     in a <code>memcpy</code>. On a graphics card the same line is an upload, and the program would
     not change by a character. That is what the table of functions buys.
   </p>
@@ -1685,8 +1758,9 @@ const label = (key: string) => key.split('@')[0];
     caption="Clip 3.5. A buffer laid over bytes that exist: first 48 bytes of a small program, then the weights of the run over the mapped model file. Nothing is copied, and the same functions work."
   />
   <p>
-    So the buffer of the weights is the model file, as the system maps it into memory:
-    {n(buf('weights').size)} bytes for {st.leafs.weight} tensors, and loading them copied nothing.
+    So the buffer of the weights is the model file, as the system
+    <a href={`${PART1}#mmap`}>maps it into memory</a>: {n(buf('weights').size)} bytes for
+    {st.leafs.weight} tensors, and loading them copied nothing.
     Level 8 looks at what is under that mapping.
   </p>
 
@@ -1701,7 +1775,7 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 3.5b. Loading with the layers on a card, measured on a machine with a graphics card: the weights are copied from the mapped file into the memory of the card, and the part of the mapping no longer needed is closed."
+    caption="Clip 3.5b. Loading with the layers on a card: the weights are copied from the mapped file into the memory of the card, and the part of the mapping no longer needed is closed."
   />
   <p>
     With its layers on the card, about 184 MiB of the file stay mapped and 936 MiB sit on the
@@ -1721,7 +1795,7 @@ const label = (key: string) => key.split('@')[0];
       width={1920}
       height={1080}
       loop={true}
-      caption="Clip 3.6. The three roads of a copy between two buffers. Both buffers of the program shown are host memory, so the first road is the one taken; the other two are drawn faint, with no numbers travelling."
+      caption="Clip 3.6. The three roads of a copy between two buffers, each taken once between host memory and the graphics chip; the way round through a temporary array is not needed. Then the run on the chip, where nine tensors cross before it computes."
     />
   </InLlamaCpp>
 
@@ -1764,13 +1838,13 @@ const label = (key: string) => key.split('@')[0];
     Deciding those places is the job of level 5. First, where buffers come from.
   </p>
 
-  <p>And the program behind this level's clips:</p>
+  <p>Here is the probe behind this level's clips, run part by part:</p>
   <ExplainerVideo
     slug="ggml-buffer-run"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 3.8. A recording: the commands were run as shown. A program of about two hundred lines prints the recipe and a block, the offsets, the numbers going in and out, a buffer over existing bytes, and the refusal of ggml to place a header twice."
+    caption="Clip 3.8. A program of about two hundred lines prints the recipe and a block, the offsets, the numbers going in and out, a buffer over existing bytes, and the refusal of ggml to place a header twice."
   />
   <p>
     The refusal is printed too: place a header twice and ggml stops the program, with the
@@ -1801,7 +1875,7 @@ const label = (key: string) => key.split('@')[0];
         several buffers, held together as one "multi-buffer".
       </li>
       <li>
-        Changed on master since this commit: filling part of a tensor (<code>memset_tensor</code>) became an optional
+        On master since this page's commit: filling part of a tensor (<code>memset_tensor</code>) became an optional
         entry of the buffer's table; without it, <code>ggml_backend_tensor_memset</code> falls back to
         <code>set_tensor</code> (commit <span class="mono">f4f6f2e7d</span>).
       </li>
@@ -1811,7 +1885,7 @@ const label = (key: string) => key.split('@')[0];
   <p class="carry">
     <strong>What to keep.</strong> You can now tell the recipe from the block: a buffer type makes buffers, and a
     buffer is a block plus the functions that move bytes in and out of it. Placing a tensor is writing two fields of
-    its header, once. <strong>Next:</strong> where the recipes come from.
+    its header. <strong>Next:</strong> where the recipes come from.
   </p>
 
   <!-- ====================================================================== -->
@@ -1842,7 +1916,7 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 4.1. The one list of ggml, shown for two builds on the same machine: one with only the processor backend, one that also has the backend of the graphics chip of this machine. Everything else in this level starts from that list."
+    caption="Clip 4.1. The one list of ggml, shown for two builds: one with only the processor backend, one that also has the backend of the graphics chip. Everything else in this level starts from that list."
   />
   <p>
     A device is a piece of hardware as one backend sees it: a name, a description, how much
@@ -1876,15 +1950,15 @@ const label = (key: string) => key.split('@')[0];
   <p>
     You can ask a device three things: its <strong>buffer type</strong>, to make memory on it;
     whether it <strong>supports</strong> a given operation on given tensors; and a
-    <strong>backend</strong>, the object that actually runs graphs on it. Here are the two devices
-    of this machine answering:
+    <strong>backend</strong>, the object that actually runs graphs on it. Here are the processor
+    and the chip answering:
   </p>
   <ExplainerVideo
     slug="ggml-backend-device"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 4.2. A device is asked three things: its buffer type, whether it supports a given operation on given tensors, and a backend to run graphs. The answers are those of the two devices of this machine; the last picture is a graph of four nodes with a function of its own, as it was placed."
+    caption="Clip 4.2. A device is asked three things: its buffer type, whether it supports a given operation on given tensors, and a backend to run graphs. The answers are those of the processor and the chip; the last picture is a graph of four nodes with a function of its own, as it was placed."
   />
   <p>
     The second question is the interesting one, because the answer is sometimes no. The graphics
@@ -1907,11 +1981,11 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 4.3. The three tables as lists of entries, with a dot for each one a backend fills, for the two backends of this machine. Then one call followed through the entry graph_compute into the library that filled it."
+    caption="Clip 4.3. The three tables as lists of entries, with a dot for each one a backend fills, for the backends of the processor and of the chip. Then one call followed through the entry graph_compute into the library that filled it."
   />
   <p>
     Count the dots. Of the 16 entries of a backend's table, the processor backend fills 6 and the
-    graphics chip's backend 12. Where an entry is empty, ggml does without. No entry to copy a
+    chip's backend 12. Where an entry is empty, ggml does without. No entry to copy a
     tensor without waiting? It copies and waits. No entry to wait for queued work? Then there is
     nothing to wait for. The four tables, in short:
   </p>
@@ -1936,14 +2010,14 @@ const label = (key: string) => key.split('@')[0];
     that is why the same llama.cpp runs on a phone and on a server.
   </p>
   <p>
-    Does it really make no difference? Let's check, on the two devices of this machine:
+    Does it really make no difference? Let's check, on the processor and the chip:
   </p>
   <ExplainerVideo
     slug="ggml-backend-compute"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 4.4. One entry is the whole contract for arithmetic. The same graph is handed to the two devices of this machine, and what each leaves behind every node is compared; then the model of part 1 is run on each."
+    caption="Clip 4.4. One entry is the whole contract for arithmetic. The same graph is handed to the processor and the chip, and what each leaves behind every node is compared; then the model of part 1 is run on each."
   />
   <p>
     Given the graph of the small program, the processor and the graphics chip leave the same four
@@ -1958,9 +2032,8 @@ const label = (key: string) => key.split('@')[0];
       The tables have no entry for what only one backend has, such as a number of threads. For
       that, a registration answers one open question: a function, by its name. llama.cpp asks
       every backend of a context for <code>ggml_backend_set_n_threads</code> and calls what
-      comes back. A backend that doesn't know the name answers nothing and is passed over: on
-      this machine the processor backend knows the name, and the backend of the graphics chip
-      does not. Here is the lookup, opened:
+      comes back. A backend that doesn't know the name answers nothing and is passed over: the
+      processor backend knows the name, and the chip's backend does not. Here is the lookup, opened:
     </p>
     <ExplainerVideo
       slug="ggml-backend-proc"
@@ -1974,7 +2047,7 @@ const label = (key: string) => key.split('@')[0];
   <InLlamaCpp id="load" tag="going further" title="backends as library files, and which one is loaded">
     <p>
       A backend can also be a library file of its own. ggml then looks for the files named after
-      each backend, asks every file for a score on this machine, and loads the best. A file
+      each backend, asks every file for a score on the processor it runs on, and loads the best. A file
       built for instructions the processor lacks scores 0. That is how one download carries
       several builds of the processor backend, one per family of vector instructions. A build
       made that way for this page has fourteen such files: seven score 0 here, and the one loaded
@@ -1985,7 +2058,7 @@ const label = (key: string) => key.split('@')[0];
       width={1920}
       height={1080}
       loop={true}
-      caption="Clip 4.6. What an ability of a processor is, three of the fourteen files and what each needs, the score of every file on this machine, the file that is loaded, and the same product timed with five of them."
+      caption="Clip 4.6. What an ability of a processor is, three of the fourteen files and what each needs, the score of every file on this processor, the file that is loaded, and the same product timed with five of them."
     />
   </InLlamaCpp>
 
@@ -2002,22 +2075,23 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 4.7. The three choices, with the build that has the graphics chip of this machine in its list: the devices of the model, the device of each of the six layers for every setting from none to all, and the backends of a context."
+    caption="Clip 4.7. The three choices, with the build that has the graphics chip in its list: the devices of the model, the device of each of the six layers for every setting from none to all, and the backends of a context."
   />
   <p>
     Why the processor last? A node that no other backend takes falls through the list to the last
     entry, and the processor takes nearly everything. With the build behind this page's numbers
-    there is only the processor, and the log of the run says so six times, from
+    there is only the processor, and <a href={`${PART1}#load`}>the log of the run</a> says so six
+    times, from
     <span class="mono">layer 0 assigned to device CPU</span> to layer 5, the output.
   </p>
 
-  <p>And the two builds of the program behind this level's clips:</p>
+  <p>And the probe behind this level's clips, run in both builds:</p>
   <ExplainerVideo
     slug="ggml-backend-run"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 4.8. A recording: the commands were run as shown, with two builds of one small program, one with only the processor backend and one that also has the backend of the graphics chip."
+    caption="Clip 4.8. One small program built twice: with only the processor backend, and with the chip's backend added."
   />
   <p>
     The second build's list is one backend and one device longer, and every other difference in
@@ -2036,8 +2110,8 @@ const label = (key: string) => key.split('@')[0];
     <ul>
       <li>
         When backends are built as separate libraries, <code>ggml_backend_load_best</code>
-        ({at('ggml_backend_load_best')}) looks for files named after a backend, asks each for a score on this machine,
-        and loads the best. That is how one download can carry several builds of the processor backend, one per family
+        ({at('ggml_backend_load_best')}) looks for files named after a backend, asks each for a score on the processor it
+        runs on, and loads the best. That is how one download can carry several builds of the processor backend, one per family
         of vector instructions.
       </li>
       <li>
@@ -2055,8 +2129,8 @@ const label = (key: string) => key.split('@')[0];
   <p class="carry">
     <strong>What to keep.</strong> You can now follow how one program runs on any hardware: the registry lists the
     devices, a device makes buffers and backends, and both are tables of functions, so nothing above them depends on
-    the hardware. A backend's one job is to leave the right bytes behind every node. <strong>Next:</strong> memory for
-    a whole graph.
+    the hardware. Of a backend's table, one entry matters, graph_compute, and how it fills it is its own affair.
+    <strong>Next:</strong> memory for a whole graph.
   </p>
 
   <!-- ====================================================================== -->
@@ -2068,7 +2142,7 @@ const label = (key: string) => key.split('@')[0];
   </Thread>
 
   <p>
-    Part 1 printed a line that looks like a typo: <span class="mono">compute buffer size = 0.02 MiB</span>,
+    <a href={`${PART1}#holds`}>Part 1</a> printed a line that looks like a typo: <span class="mono">compute buffer size = 0.02 MiB</span>,
     for a pass whose results add up to {n(st.bytes_results + st.bytes_inputs)} bytes. This level
     explains it. A graph has many nodes and each produces a tensor. Giving each its own memory
     would work, and would waste nearly all of it: the result of a node is read by the next node or
@@ -2197,14 +2271,13 @@ const label = (key: string) => key.split('@')[0];
       <div class="card"><p class="card-title mono">{st.n_inplace}</p><p>results written over their own input</p></div>
     </div>
     <figcaption class="mono">
-      One pass of five tokens, measured. More blocks do not make the buffer larger: it follows the busiest moment of
-      the pass, which for this model is inside one block.
+      One pass of five tokens, measured.
     </figcaption>
   </figure>
   <p>
-    So {n(st.bytes_results + st.bytes_inputs)} bytes went through {n(buf('compute').size)}, about
-    six times less. More blocks wouldn't change that: the buffer follows the busiest moment of the
-    pass. And that moment is inside a block, right?
+    So {n(st.bytes_results + st.bytes_inputs)} bytes went through {n(buf('compute').size)}, the
+    ratio level 0 started from. More blocks wouldn't change that: every block puts its results in
+    the same bytes, and the most that is ever alive at once is inside one block. Right?
   </p>
   <p>
     That is what this page said at first, and it's wrong in general. For a model of 15 million
@@ -2246,10 +2319,11 @@ const label = (key: string) => key.split('@')[0];
   </p>
 
   <p>
-    The run shows it. llama.cpp reserved when it created the context, on worst-case graphs:
-    the log names one for a single token and one for the largest batch the context allows,
-    five tokens. The second pass had one token: the same {st.n_nodes} nodes, smaller
-    tensors. {sameOffsets ? 'Every node of the second pass sat at exactly the offset it had in the first.' : 'Its nodes were placed again.'}
+    The run shows it. llama.cpp reserved when it created <a href={`${PART1}#context`}>its
+    context</a>, on worst-case graphs (<a href={`${PART1}#reserve`}>part 1</a> explains why):
+    the log names one for the largest <a href={`${TTL}#ubatch`}>piece</a> the context computes at
+    once, five tokens here, and one with a single token for each text it holds, here one. The
+    second pass had one token: the same {st.n_nodes} nodes, smaller tensors. {sameOffsets ? 'Every node of the second pass sat at exactly the offset it had in the first.' : 'Its nodes were placed again.'}
     The query of the first block, for instance, was {n(qcur(pass).nbytes)} bytes at offset
     {n(qcur(pass).off ?? 0)} in the first pass and {n(qcur(pass2).nbytes)} bytes at offset
     {n(qcur(pass2).off ?? 0)} in the second. The plan was made for the worst case and a smaller
@@ -2259,10 +2333,11 @@ const label = (key: string) => key.split('@')[0];
   <p>
     There is a third act, which makes nothing: <strong>sizing</strong>. It plans a graph and hands
     back the number of bytes the plan needs, and no buffer is made. llama.cpp’s tools use it to
-    learn what a model will take before they load it. They load it “without allocating”: every
-    buffer is replaced by a stand-in of 0 bytes, the worst-case graph is built and split as
-    usual, and it is sized. Here are the three acts side by side, and what such a load says
-    against what a real load makes:
+    learn what a model will take before they load it. They load it “without allocating”, with a
+    flag of llama.cpp's own called <code>no_alloc</code> (it shares only its name with the flag of
+    a ggml context in level 1): every buffer is replaced by a stand-in of 0 bytes, the worst-case
+    graph is built and split as usual, and it is sized. Here are the three acts side by side, and
+    what such a load says against what a real load makes:
   </p>
   <figure class="fig">
     <p class="legend">
@@ -2310,7 +2385,7 @@ const label = (key: string) => key.split('@')[0];
       Above: what exists after each of the three acts, on the graph of the run. The {fpRun.real.with_address_after_plan} nodes with an address after
       reserving are views of the cache, which have its address from the moment they are built. Below: the bytes a load
       without allocating says for the three buffers of the run, and the buffers a real load then makes, to one scale.
-      Three runs of each gave the same numbers. Both loads also make the buffer of the scores, {n(fpRun.scores)} bytes.
+      Both loads also make the buffer of the scores, {n(fpRun.scores)} bytes.
     </figcaption>
   </figure>
   <p>
@@ -2322,13 +2397,13 @@ const label = (key: string) => key.split('@')[0];
     nothing in the allocator or the scheduler reads a tensor’s bytes. Sizes come from shapes.
   </p>
 
-  <p>And the program behind this level's clips:</p>
+  <p>And the probe behind this level's clips, one rule at a time:</p>
   <ExplainerVideo
     slug="ggml-galloc-run"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 5.8. A recording: the commands were run as shown. One small program prints the plan of the small graph, a result written over its input, the choice of a free block, what the allocator leaves alone, one block repeated up to five hundred times, and a plan applied again."
+    caption="Clip 5.8. One small program prints the plan of the small graph, a result written over its input, the choice of a free block, what the allocator leaves alone, one block repeated up to five hundred times, and a plan applied again."
   />
   <p>
     The line to look for is the repeated block: once or five hundred times, the buffer stays at
@@ -2368,8 +2443,8 @@ const label = (key: string) => key.split('@')[0];
 
   <p class="carry">
     <strong>What to keep.</strong> You can now explain part 1's 0.02 MiB: three rules hand the bytes of a dead result
-    to the next one, so the compute buffer is as large as the busiest moment of the largest pass, never as the sum of
-    its results. The plan is made once, for that worst case, and then only applied. <strong>Next:</strong> more than
+    to the next one, so the compute buffer only has to hold what is alive at once in the largest pass, never the sum
+    of its results. The plan is made once, for that worst case, and then only applied. <strong>Next:</strong> more than
     one device.
   </p>
 
@@ -2383,10 +2458,9 @@ const label = (key: string) => key.split('@')[0];
 
   <p>
     Until now there was one device, and every node went to it. Put three layers of the model on
-    this laptop's graphics chip and the same graph spans two devices. Someone has to decide, node
-    by node, which backend runs it, and what happens where the two meet. That is the
-    <strong>scheduler</strong>, the object llama.cpp actually talks to. Here is all of its work on
-    a graph of five nodes:
+    the graphics chip and the same graph spans two devices. Someone has to decide, node by node,
+    which backend runs it, and what happens where the two meet. That is the
+    <strong>scheduler</strong>. Here is all of its work on a graph of five nodes:
   </p>
 
   <ExplainerVideo
@@ -2394,13 +2468,15 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 6.1. The global view, on a graph of five nodes and the two devices of this machine: every node gets a backend, the list is cut where the backend changes, a copy is made where bytes must cross, a buffer is planned for each side, and the pieces run in order."
+    caption="Clip 6.1. The global view, on a graph of five nodes, the processor and the chip: every node gets a backend, the list is cut where the backend changes, a copy is made where bytes must cross, a buffer is planned for each side, and the pieces run in order."
   />
 
   <p>
-    Five steps: every node gets a backend, the list is cut where the backend changes, a copy is
-    made where bytes must cross, a buffer is planned for each side, and the pieces run in order.
-    The rest of this level opens them one at a time.
+    Watch the two pointers that cross from one lane to the other: <code>h</code> reads
+    <code>x</code>, which is in the processor's memory, and <code>o</code> reads <code>r</code>,
+    which the chip computed. Each gets a copy on the reader's side, named after the reader's
+    backend and the tensor, like <span class="mono">CPU#r#0</span>, and those copies are where the
+    bytes travel when the pieces run. The rest of this level opens the five steps one at a time.
   </p>
 
   <h3 id="assign">A backend for every node</h3>
@@ -2467,15 +2543,15 @@ const label = (key: string) => key.split('@')[0];
   <p>
     A sweep only carries a backend into a node whose operation that backend can run; a node it
     can't run waits for a later sweep. In the run of part 1 there is one backend, so all
-    {st.n_nodes} nodes get the same answer. The rules still ran, and the log of part 1 shows the
-    result: <span class="mono">graph: nodes = {st.n_nodes}, splits = 1</span>.
+    {st.n_nodes} nodes get the same answer. The rules still ran, and
+    <a href={`${PART1}#context`}>the log of part 1</a> shows the result: <span class="mono">graph: nodes = {st.n_nodes}, splits = 1</span>.
   </p>
 
   <p>
     Which rule decided which node? The scheduler writes that down itself, a short note per tensor,
     but a normal build compiles the notes out. So I built a copy of the library with them switched
-    on, and loaded the small model of part 1 on a machine with a graphics card, its last two
-    blocks and its output on the card:
+    on, and loaded the small model of part 1 with its last two blocks and its output on a graphics
+    card:
   </p>
   <figure class="fig">
     <p class="legend">
@@ -2488,7 +2564,7 @@ const label = (key: string) => key.split('@')[0];
       <span>in grey at the right: the scheduler’s own note for the rule</span>
     </p>
     <div class="wide">
-    <svg class="life" viewBox={`0 0 ${SC.w} ${scY(scRows.length - 1) + 24}`} role="img" aria-label="For each rule of the scheduler, in the order tried: which tensors the graph reads and which of its nodes got their backend from it, on a machine with a graphics card">
+    <svg class="life" viewBox={`0 0 ${SC.w} ${scY(scRows.length - 1) + 24}`} role="img" aria-label="For each rule of the scheduler, in the order tried: which tensors the graph reads and which of its nodes got their backend from it, with part of the model on a graphics card">
       <defs>
         <marker id="sc-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path class="tip" d="M0 0 L10 5 L0 10 z" />
@@ -2519,11 +2595,10 @@ const label = (key: string) => key.split('@')[0];
     </svg>
     </div>
     <figcaption class="mono">
-      The small model of part 1 on a machine with a graphics card, its last two blocks and its output on the card. For
-      each rule, in the order the scheduler tries them: which of the {scRun.leafs} tensors the graph reads and which of
-      its {scRun.nodes} nodes got their backend from it. The reasons are the scheduler’s own notes, read from a copy of
-      the library built with them switched on. Three runs gave the same record. The {scRun.leafs} tensors are the graph’s
-      whole list: one more than the {st.n_leafs} a pass reads, an input that no node of this run uses.
+      The small model of part 1, its last two blocks and its output on a graphics card. For each rule, in the order the
+      scheduler tries them: which of the {scRun.leafs} tensors the graph reads and which of its {scRun.nodes} nodes got
+      their backend from it. The {scRun.leafs} tensors are the graph’s whole list: one more than the {st.n_leafs} a pass
+      reads, an input that no node of this run uses.
     </figcaption>
   </figure>
   <p>
@@ -2538,7 +2613,7 @@ const label = (key: string) => key.split('@')[0];
     With every layer on the card, the same rules give {scAll.on.card} of the {scAll.nodes} nodes to the card.
     The {scAll.on.processor === 2 ? 'two' : scAll.on.processor} left on the processor are the lookups in the token table: llama.cpp keeps that weight in the
     processor’s memory, and a node that reads a weight runs where the weight is. With nothing on
-    the card, all {scLap.nodes} nodes go to the processor, on that machine and on this one: {scN(scLap, 'u')[1]} pinned,
+    the card, all {scLap.nodes} nodes go to the processor, on the machine with the card as on the laptop: {scN(scLap, 'u')[1]} pinned,
     {scN(scLap, 'b')[1]} with a buffer, {scN(scLap, 'w')[1]} by a weight, {scN(scLap, 'n')[1]} by their neighbours, {scN(scLap, 'v')[1]} views.
   </p>
 
@@ -2550,20 +2625,20 @@ const label = (key: string) => key.split('@')[0];
     its backend cannot use, the scheduler adds a
     <strong>copy</strong>: a new tensor on the split's own backend, filled from the original
     just before the split runs. The nodes of the split are rewired to read the copy. Here is that
-    walk on the two devices of this laptop:
+    walk on the processor and the chip:
   </p>
   <ExplainerVideo
     slug="ggml-sched-cut"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 6.4. One more walk along the nodes, on this machine. A split closes where the backend changes. Where a node reads a tensor its backend cannot read, a copy is made on its own side and the node is rewired to read it. The lines in green are the ones the scheduler prints itself."
+    caption="Clip 6.4. One more walk along the nodes. A split closes where the backend changes. Where a node reads a tensor its backend cannot read, a copy is made on its own side and the node is rewired to read it. The lines in green are the ones the scheduler prints itself."
   />
 
   <p>
     The green lines are the scheduler's own output, and the walk reproduces them line for line.
-    On this machine, no pointer crosses from one device to the other without a copy. The same cut, measured for
-    the model of part 1 on a machine with a graphics card:
+    Here, no pointer crosses from one device to the other without a copy. The same cut, measured
+    for the model of part 1 on a graphics card:
   </p>
 
   <figure class="fig">
@@ -2576,7 +2651,7 @@ const label = (key: string) => key.split('@')[0];
       <span>in a box: a tensor’s name, then its bytes</span>
     </p>
     <div class="wide">
-    <svg class="life" viewBox={`0 0 ${CS.w} ${CS.top + csBlocks.length * CS.block - 22}`} role="img" aria-label="The list of nodes of two runs on a machine with a graphics card, cut where the backend changes, with the tensors copied across the cut">
+    <svg class="life" viewBox={`0 0 ${CS.w} ${CS.top + csBlocks.length * CS.block - 22}`} role="img" aria-label="The list of nodes of two runs with layers on a graphics card, cut where the backend changes, with the tensors copied across the cut">
       <defs>
         <marker id="cs-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path class="tip" d="M0 0 L10 5 L0 10 z" />
@@ -2616,9 +2691,9 @@ const label = (key: string) => key.split('@')[0];
     </svg>
     </div>
     <figcaption class="mono">
-      The small model of part 1 on a machine with a graphics card, loaded two ways: its list of nodes cut where the
+      The small model of part 1 with layers on a graphics card, loaded two ways: its list of nodes cut where the
       backend changes, the tensors copied across the cut in the first pass, and what is read back. Each mark of a strip
-      is a node. Three runs of each gave the same record.
+      is a node.
     </figcaption>
   </figure>
   <p>
@@ -2658,11 +2733,13 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 6.6. The list the scheduler hands over, with its copies, and the two compute buffers the allocator plans from it, on this machine: 56 bytes on the graphics chip and 64 on the processor for the small graph, then planned again for a larger input."
+    caption="Clip 6.6. The list the scheduler hands over, with its copies, and the two compute buffers the allocator plans from it: 56 bytes on the chip and 64 on the processor for the small graph, then planned again for a larger input."
   />
   <p>
-    For the small graph that is 56 bytes on the chip and 64 on the processor. Give it a larger
-    input and the plan is made again, exactly as in level 5.
+    Notice the mark in front of each copy: a view that adds one more reader and nothing else, so
+    that the tensor is kept until its copy is made, the side effect of clip 5.5 put to use. Then
+    one walk of the level 5 allocator fills two buffers at once. The model of part 1, with every
+    layer on the chip, gets its two compute buffers the same way, once, when its context is made.
   </p>
 
   <p>
@@ -2678,9 +2755,11 @@ const label = (key: string) => key.split('@')[0];
     caption="Clip 6.7. Handing a split to its backend and waiting for it are two things. Time is to scale and measured: the processor computes inside the call, the graphics chip returns first and finishes later, and the scheduler waits only where bytes are needed."
   />
   <p>
-    The processor computes inside the call. The chip returns almost at once and finishes later.
-    That gap is why the scheduler waits only where the next step needs the bytes, never after
-    every call.
+    Compare the program's own lane in the two runs. With the processor, its bar is the work
+    itself. With the chip, it is a sliver, and the chip's lane goes on long after it. Whether a
+    read inside that gap waits is up to the backend: the chip's makes it wait, a CUDA card's
+    doesn't. So waiting is a call of its own, which a program makes before it reads; inside a
+    pass, the scheduler waits only where the next step needs the bytes, never after every call.
   </p>
 
   <h3 id="where-cut">Where the user moves the cut</h3>
@@ -2695,24 +2774,24 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 6.8. Where the real graph is cut, on this machine: two nodes and the weights they read, the whole list in two lanes with its one cut, and the cut moving with the number of layers. Then a prompt of 31 tokens and one of 32 with no layer on the graphics chip."
+    caption="Clip 6.8. Where the real graph is cut, with layers on the chip: two nodes and the weights they read, the whole list in two lanes with its one cut, and the cut moving with the number of layers. Then a prompt of 31 tokens and one of 32 with no layer on the chip."
   />
 
   <p>
     The end of that clip is a surprise: with no layer on the chip, a prompt of 32 tokens still
     sends work there. A graphics backend may offer to take over an operation although its weight
-    is on the processor, when the batch is large enough to be worth copying the weight. On this
-    machine that starts at 32 tokens. A prompt of 31 is one split; a prompt of 32 is 54 splits,
-    with 41 weights copied across, and the pass takes 23 milliseconds instead of 0.8. On this
-    model and this chip, a bad trade. The same number on a machine with a graphics card, for a
-    model of 1.5 billion parameters:
+    is on the processor, when the batch is large enough to be worth copying the weight. For the
+    chip's backend that starts at 32 tokens. A prompt of 31 is one split; a prompt of 32 is 54
+    splits, with 41 weights copied across, and the pass takes 23 milliseconds instead of 0.8. On
+    this model and this chip, a bad trade. The same number on a graphics card, for a model of 1.5
+    billion parameters:
   </p>
   <ExplainerVideo
     slug="ggml-sched-layers"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 6.8b. The same number on a machine with a graphics card, for a model of 1.5 billion parameters: the time of a token for nine settings, then a long prompt, for which the weights of a layer left on the processor are copied to the card so that the card computes it anyway."
+    caption="Clip 6.8b. The same number on a graphics card, for a model of 1.5 billion parameters: the time of a token for nine settings, then a long prompt, for which the weights of a layer left on the processor are copied to the card so that the card computes it anyway."
   />
   <p>
     Watch the long prompt at the end: the layers left on the processor are computed on the card
@@ -2721,8 +2800,9 @@ const label = (key: string) => key.split('@')[0];
 
   <h3 id="moments">Three moments</h3>
   <p>
-    llama.cpp uses the scheduler at three moments, and how often each one happens is the whole
-    story:
+    llama.cpp uses the scheduler at three moments, one while it makes its context and two inside
+    <a href={`${PART1}#process`}><code>llama_process</code></a>, and how often each one happens is
+    the whole story:
   </p>
   <figure class="fig">
     <div class="three">
@@ -2752,8 +2832,8 @@ const label = (key: string) => key.split('@')[0];
       </div>
     </div>
     <figcaption class="mono">
-      The three uses of the scheduler in one context, with the lines the run of part 1 printed. Generating text is the
-      third box, again and again.
+      The three uses of the scheduler in one context, with the lines the run of part 1 printed. The third box is the
+      loop at the bottom of clip 0.4.
     </figcaption>
   </figure>
   <p>The same three, counted and timed:</p>
@@ -2767,8 +2847,8 @@ const label = (key: string) => key.split('@')[0];
 
   <p>
     Once, twice, twelve times. Seen from a graph, the three moments are three depths: how far a
-    graph gets before it is thrown away. A probe stood in front of the scheduler’s functions
-    during the run of part 1 and noted, for every graph llama.cpp built, how far it got:
+    graph gets before it is thrown away. Here is every graph llama.cpp built during the run of
+    part 1, and how far each got:
   </p>
   <figure class="fig">
     <p class="legend">
@@ -2824,9 +2904,9 @@ const label = (key: string) => key.split('@')[0];
     </svg>
     </div>
     <figcaption class="mono">
-      Every graph llama.cpp built during the run of part 1, in the order built, and the states it reached. A number
-      was counted after the step: nodes in the graph’s list, nodes with a backend in the scheduler’s table, bytes the
-      plan needs, nodes with an address in their header. Five runs gave the same record. {glCap(glife.lists_left_empty)} more
+      The graphs in the order built, and the states each reached. A number was counted after the step: nodes in the
+      graph’s list, nodes with a backend in the scheduler’s table, bytes the plan needs, nodes with an address in their
+      header. {glCap(glife.lists_left_empty)} more
       lists were started and left empty; they are not drawn.
     </figcaption>
   </figure>
@@ -2842,7 +2922,7 @@ const label = (key: string) => key.split('@')[0];
   <p>
     Of all this, the scheduler itself remembers very little between two calls: two flags. One
     says whether it has been reset since it last chose backends, the other whether a graph is
-    placed. A probe read both before and after every call llama.cpp made on it during the run:
+    placed. I read both before and after every call llama.cpp made on it during the run:
   </p>
   <figure class="fig">
     <p class="legend">
@@ -2901,8 +2981,7 @@ const label = (key: string) => key.split('@')[0];
     <figcaption class="mono">
       The scheduler’s two flags during the run of part 1, read before and after each of the {sflags.items.reduce((s, it) => s + it.n, 0)} calls llama.cpp
       made on it. “pin” names a backend for one tensor, “place” is ggml_backend_sched_alloc_graph. The
-      flags are private to the scheduler: they were read from the copy of the library built for the figure of the
-      rules above. Three runs gave the same record.
+      flags are private to the scheduler; they were read the same way as its notes above.
     </figcaption>
   </figure>
   <p>
@@ -2932,7 +3011,7 @@ const label = (key: string) => key.split('@')[0];
     <figcaption class="mono">
       The twelve passes of the run of part 1, as timed there. Pass 1 has five tokens, the others one. Pass 2 is the first
       of its size and takes {p2ms.toFixed(2)} ms; the ten after it reuse its graph and take {steady.toFixed(2)} ms on
-      average. The difference is what building, splitting and placing {st.n_nodes} nodes costs on this machine.
+      average. The difference is what building, splitting and placing {st.n_nodes} nodes costs.
     </figcaption>
   </figure>
   <p>
@@ -2942,13 +3021,13 @@ const label = (key: string) => key.split('@')[0];
     2 to 6 exists to make that possible and then stay out of the way.
   </p>
 
-  <p>And the programs behind this level's clips:</p>
+  <p>And the probes behind this level's clips, one step of the scheduler after another:</p>
   <ExplainerVideo
     slug="ggml-sched-run"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 6.10. A recording: the commands were run as shown. The backend of every node, the splits and their copies, the calls of a pass with their times, the two buffers, and the model of part 1 with three layers on the graphics chip of this machine."
+    caption="Clip 6.10. The backend of every node, the splits and their copies, the calls of a pass with their times, the two buffers, and the model of part 1 with three layers on the chip."
   />
   <p>
     The last command is the run of part 1 with three layers on the chip: one cut, seven inputs
@@ -3022,8 +3101,8 @@ const label = (key: string) => key.split('@')[0];
   </Thread>
 
   <p>
-    Level 4 said a backend's one job is to leave the right bytes behind every node. Here is how
-    the processor backend does it, and it is less clever than you might expect:
+    Level 4 left a backend one entry that matters, <code>graph_compute</code>. Here is what the
+    processor backend does inside it, and it is less clever than you might expect:
   </p>
 
   <ExplainerVideo
@@ -3035,8 +3114,10 @@ const label = (key: string) => key.split('@')[0];
   />
 
   <p>
-    A few threads all walk the same list, share each node, and meet after each one. That is the
-    whole design. The times in the clip are those of the small program with four threads.
+    Watch share 3 at the first node: it finds no row of <code>W1</code> left, and still waits at
+    the meeting until the other three are done. And watch the end: the call returns, and the three
+    extra threads stay, asleep, for the next call. That is the whole design; the rest of the level
+    opens it.
   </p>
 
   <h3 id="threads">Every thread, every node</h3>
@@ -3095,8 +3176,9 @@ const label = (key: string) => key.split('@')[0];
     </figcaption>
   </figure>
   <p>
-    The list is not divided among the threads; each node is. Recorded on the small program, it
-    looks like this:
+    Read it by column, not by row. Under the reshape nobody does anything; under the product each
+    thread takes rows until none are left; under the addition each takes a fixed share; and at
+    the end of every column, all of them wait. Recorded on the small program, it looks like this:
   </p>
   <ExplainerVideo
     slug="ggml-cpu-threads"
@@ -3106,9 +3188,9 @@ const label = (key: string) => key.split('@')[0];
     caption="Clip 7.3. The same, recorded: a node of the program placed before and after a product is called four times, once by each thread, within two thousandths of a millisecond. Every thread calls the routine of every node, and all meet before any goes on."
   />
   <p>
-    Four calls of the same routine, one per thread, within two thousandths of a millisecond. For
-    each node, a thread calls the routine of the node's operation with two numbers: which thread
-    it is, and how many there are. The routine uses them to take its share, in one of three ways:
+    Look at the time axis. The next node starts in all four lanes at the same moment, so nobody
+    went ahead, and the reshape takes no time at all. For each node, a thread calls the routine
+    of the node's operation with two numbers: which thread it is, and how many there are. The routine uses them to take its share, in one of three ways:
   </p>
   <ExplainerVideo
     slug="ggml-cpu-share"
@@ -3130,8 +3212,11 @@ const label = (key: string) => key.split('@')[0];
   <p>
     What does a thread actually call? The routine is found by a switch on the operation: about a
     hundred cases, one line each. Under it there are usually two more layers: a variant for the
-    type of number (a weight stored in 4 bits isn't multiplied like a float), and at the bottom a
-    loop written with the vector instructions of the processor it was compiled for:
+    type of number, and at the bottom a loop written with the vector instructions of the
+    processor it was compiled for. The type matters because a weight need not be a 32-bit float.
+    Many models store it in about 4 bits per number, with one scale for each small block of
+    numbers; that is quantisation (<a href={`${TTL}#level-9`}>Token to Logit, level 9</a>), and
+    such a weight isn't multiplied like a float. The three layers:
   </p>
 
   <ExplainerVideo
@@ -3166,15 +3251,19 @@ const label = (key: string) => key.split('@')[0];
   <p>
     And one more thing is done for the products, once, when the model is loaded: some weights are
     rewritten into the order the loop wants to read them in. They go into a buffer of a type of
-    their own, <span class="mono">CPU_REPACK</span> in the log of part 1, and that type brings its
-    own routines, which are asked before the normal ones:
+    their own, <span class="mono">CPU_REPACK</span>, and that type brings its own routines, which
+    are asked before the normal ones. <a href={`${PART1}#load`}>The log of part 1</a> names the
+    type only to say that its model can't use it: its weights are all 32-bit floats, and the
+    line reads <span class="mono">cannot be used with preferred buffer type CPU_REPACK, using CPU
+    instead</span>. So the clip works on weights of 4 bits: first one weight of eight rows, then a
+    model stored that way, <span class="mono">stories15M</span>:
   </p>
   <ExplainerVideo
     slug="ggml-cpu-repack"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 7.7. One weight as the bytes of eight rows, as they lie in the file and as they lie after the rewriting, where one read takes a piece of every row at once. Then the buffers llama.cpp makes with and without it, and the time of a pass."
+    caption="Clip 7.7. One weight as the bytes of eight rows, as they lie in the file and as they lie after the rewriting, where one read takes a piece of every row at once. Then the buffers llama.cpp makes for stories15M with and without it, and the time of a pass."
   />
   <p>
     In the file, the eight rows lie one after the other. After the rewriting, one read takes a
@@ -3187,9 +3276,8 @@ const label = (key: string) => key.split('@')[0];
     threads faster than with one?
   </p>
   <p>
-    The waiting can be timed. A probe stood in front of the function a thread calls when it has
-    done its share of a node. For every thread and every step of a pass of the run, it noted when
-    the thread arrived there and when all of them went on:
+    The waiting can be timed. For every thread and every step of a pass of the run, I noted when
+    the thread arrived at the meeting and when all of them went on:
   </p>
   <figure class="fig">
     <p class="legend">
@@ -3274,7 +3362,7 @@ const label = (key: string) => key.split('@')[0];
     </div>
     <figcaption class="mono">
       One pass of one token of the run of part 1, with {lanes.threads === 4 ? 'four' : lanes.threads} threads: the one of median length among {plSmall.four.passes}
-      recorded on this machine. The first blue stretch of each thread also holds its starting. Below, the length of
+      recorded. The first blue stretch of each thread also holds its starting. Below, the length of
       such a pass with one thread and with four, medians of {plSmall.one.passes} passes for the model of the run and of {plBig.one.passes} for two
       larger ones. The bar of four threads is split as their time was: computing, then waiting.
     </figcaption>
@@ -3356,21 +3444,21 @@ const label = (key: string) => key.split('@')[0];
     count, nearly all of the time.
   </p>
 
-  <p>And the programs behind this level's clips:</p>
+  <p>And the probes behind this level's clips, ending on a real model with four threads:</p>
   <ExplainerVideo
     slug="ggml-cpu-run"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 7.10. A recording: the commands were run as shown. The steps of the call, the threads meeting, the routine that takes a product, the shortcut, one product on more and more threads, a weight before and after its rewriting, and a real model with four threads."
+    caption="Clip 7.10. The steps of the call, the threads meeting, the routine that takes a product, the shortcut, one product on more and more threads, a weight before and after its rewriting, and a real model with four threads."
   />
   <p>Each command is one of the clips above, run for real.</p>
 
   <h3 id="card">The same call, on a graphics card</h3>
   <p>
     Everything above is the processor's answer. The table of level 4 has the same entry for a
-    graphics card, and the scheduler calls it the same way. Inside, everything differs. This part
-    was measured on a machine with a graphics card, with the CUDA backend.
+    graphics card, and the scheduler calls it the same way. Inside, everything differs; this part
+    follows the CUDA backend.
   </p>
   <p>
     On a card the call does no arithmetic at all. It writes orders into a queue for the card and
@@ -3396,8 +3484,10 @@ const label = (key: string) => key.split('@')[0];
   <p>
     Everything the card computes on is in the card’s memory. A buffer there is one block asked
     from the card, and the headers point into it as they do on the processor. What must cross,
-    the inputs and the scores, sits in a piece of the processor’s memory that is pinned, so that
-    copies are fast:
+    the inputs and the scores, sits in pinned memory: a piece of the processor’s memory that the
+    system may not move or swap out, so the card can copy from it directly, and fast. (Nothing to
+    do with pinning a tensor to a backend, in level 6.) Here is the card's memory while a model is
+    loaded and run:
   </p>
   <ExplainerVideo
     slug="ggml-cuda-memory"
@@ -3526,8 +3616,7 @@ const label = (key: string) => key.split('@')[0];
     </div>
     <figcaption class="mono">
       The small model of part 1 with everything on a graphics card. What the backend did at each pass is what it logs
-      itself; three runs agreed. Times are medians of the three, from the call that starts a pass to the scores being
-      readable. The bars of pass 1 are cut: it took {cgMs(cgraph.small.passes[0].on)} milliseconds.
+      itself. Times run from the call that starts a pass to the scores being readable. The bars of pass 1 are cut: it took {cgMs(cgraph.small.passes[0].on)} milliseconds.
     </figcaption>
   </figure>
   <p>
@@ -3546,9 +3635,9 @@ const label = (key: string) => key.split('@')[0];
     caption="Clip 7c. The two backends side by side. The scheduler calls both in the same way, and five questions have two different answers: who computes, when the call returns, where the result is, what is kept between passes, and for what size it pays."
   />
   <p>
-    The same entry in the same table, called the same way, and five different answers: who
-    computes, when the call returns, where the result is, what is kept between passes, and for
-    what size it pays.
+    The last of the five is the one that decides between them. On tiny nodes the processor is
+    ahead, because every order to the card has its price; only as the nodes grow does the card
+    pull away, as in the pass of the larger model above, 6 milliseconds against 53.
   </p>
 
   <InLlamaCpp id="source-7" tag="in the source" title="from graph_compute to a routine, and the layers under it; a card’s graph_compute">
@@ -3577,16 +3666,18 @@ const label = (key: string) => key.split('@')[0];
       </li>
       <li>
         Before a normal routine, <code>ggml_compute_forward</code> asks whether the weights of the node are in a
-        special buffer of repacked weights, which has routines of its own. The log of part 1 mentions that buffer type:
-        <span class="mono">CPU_REPACK</span>.
+        special buffer of repacked weights, which has routines of its own. The log of part 1 names that buffer type,
+        <span class="mono">CPU_REPACK</span>, only to turn its 32-bit weights away from it; the 4-bit weights of
+        <span class="mono">stories15M</span> get a buffer of that type of 3.20 MiB.
       </li>
       <li>
         In the atlas: the package <a href={`${ATLAS}#package=ggml-cpu`}>ggml-cpu</a> and its
-        <a href={`${ATLAS}#view=modules:ggml-cpu`}>modules by level</a>. The atlas cannot follow the switch into the
-        routines by path search: it is a table, not a call.
+        <a href={`${ATLAS}#view=modules:ggml-cpu`}>modules by level</a>. The atlas follows the switch into the
+        routines, but not a matrix product down to its inner loop: the loop for each type of number is taken from a
+        table of function pointers, <code>type_traits_cpu</code>, which the atlas records as read, not called.
       </li>
       <li>
-        Changed on master since this commit: when llama.cpp has a thread pool of its own attached and a pass has more
+        On master since this page's commit: when llama.cpp has a thread pool of its own attached and a pass has more
         than one split, it now pauses that pool after the pass, so the idle threads stop polling (commit
         <span class="mono">d3c257a49</span>). The run of this page, with OpenMP threads and one split, is not affected.
         The CUDA backend's recording and replay are unchanged on master; only its fusion code moved to a file of its own
@@ -3627,15 +3718,18 @@ const label = (key: string) => key.split('@')[0];
   />
 
   <p>
-    Behind the address, the system hands out memory in pages, and the three buffers get theirs
-    in three different ways. Let's take them one at a time.
+    Watch the compute buffer first: some of its pages are there before the first pass, and the
+    others arrive one by one, each with the first node that writes into it. The cache has all its
+    pages before a single cell is written. And the weights' pages vanish when the system is asked
+    to let them go, and come back with the next pass. Let's take the three one at a time.
   </p>
 
   <h3 id="mapped">A file as a buffer</h3>
   <p>
     Start with the largest, which was never allocated. Level 3 showed it is a buffer laid over
-    the model file, as the system maps it into memory: the file appears at an address, in memory
-    the system manages and the program only reads. Here is the check that it is the file and
+    the model file, as the system maps it into memory (<a href={`${PART1}#mmap`}>part 1</a> showed
+    the mapping itself): the file appears at an address, in memory the system manages and the
+    program only reads. Here is the check that it is the file and
     nothing else:
   </p>
   <figure class="fig">
@@ -3663,8 +3757,9 @@ const label = (key: string) => key.split('@')[0];
   <h3 id="pages">Pages</h3>
   <p>
     The other two buffers are ordinary memory, asked from the system with an alignment of 64
-    bytes. But for all three, what the system hands out at first is only a range of addresses.
-    Real memory comes in pages, typically of 4 096 bytes, and a page arrives the first time
+    bytes. (That is the alignment of the block itself; the 32 of level 3 is the alignment of the
+    tensors placed inside it.) But for all three, what the system hands out at first is only a
+    range of addresses. Real memory comes in pages, typically of 4 096 bytes, and a page arrives the first time
     something is written into it. The write traps into the system, which finds a free page, maps
     it in, and lets the program carry on as if nothing had happened. That trap is a
     <strong>page fault</strong>:
@@ -3677,8 +3772,11 @@ const label = (key: string) => key.split('@')[0];
     caption="Clip 8.2. Making a buffer gives a program addresses, not memory. A page arrives the first time something is written into it, whole, whatever the size of what is written. A page nothing was written into is never there."
   />
   <p>
-    A whole page arrives, whatever the size of the write, and a page nothing was written into is
-    never there. Now the three buffers, one by one.
+    Watch the program's own memory as the clip writes. One number into a page that is already
+    there: nothing more. The last four bytes of the buffer: one more page, 4 KiB. A number read
+    from a page never written: it is 0, and nothing more. And at the end, one number written into
+    a buffer of 8 MiB brings in 512 pages at once, because this system also hands out pages of
+    2 MiB. Now the three buffers, one by one.
   </p>
 
   <p>
@@ -3730,10 +3828,9 @@ const label = (key: string) => key.split('@')[0];
     A page no pass reaches never arrives. Room for a larger pass costs addresses, not memory.
   </p>
   <p>
-    All of that can be checked, because the system answers questions about its pages. A probe
-    stood in front of the ggml functions that make, clear and free a buffer during the run of
-    part 1, and at each step asked the system, page by page, which pages of each buffer were in
-    memory and which had been written to:
+    All of that can be checked, because the system answers questions about its pages. At every
+    step of the run of part 1 that makes, clears, uses or frees a buffer, I asked the system, page
+    by page, which pages of each buffer were in memory and which had been written to:
   </p>
   <figure class="fig">
     <p class="legend">
@@ -3795,9 +3892,8 @@ const label = (key: string) => key.split('@')[0];
     </svg>
     </div>
     <figcaption class="mono">
-      The three buffers of the run of part 1, as the system reports them at each step. Five runs gave the same record;
-      the rows “let go” and “touched again” come from three more, in which the probe asked the system to let go of the
-      file’s pages after the second pass. The compute buffer shares its first and last page with other blocks of the
+      The three buffers of the run of part 1, as the system reports them at each step. The rows “let go” and “touched
+      again” come from runs in which the probe asked the system to let go of the file’s pages after the second pass. The compute buffer shares its first and last page with other blocks of the
       heap, so a write to those two may be another’s. A fourth buffer of {n(blife.other[0].bytes)} bytes, where llama.cpp
       keeps the scores, is not drawn.
     </figcaption>
@@ -3831,11 +3927,15 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 8.6. The same buffers on a machine with a graphics card. On the processor a buffer is addresses until it is written. On a card it is the memory of the card, all of it, from the moment it is made, and its address is one the processor reads nothing behind."
+    caption="Clip 8.6. The same buffers on a graphics card. On the processor a buffer is addresses until it is written. On a card it is the memory of the card, all of it, from the moment it is made, and its address is one the processor reads nothing behind."
   />
   <p>
-    A buffer on the card is all of its memory from the moment it is made, and its address is one
-    the processor reads nothing behind. Everything above this level is unchanged: the headers
+    Compare the three ways of making one buffer at the start. The processor's type brings in
+    almost none of its pages; the pinned type brings in all of them while it makes the buffer;
+    the card's type takes the whole size in the card's memory at once, and a read at its address
+    from the processor is stopped by the system. In the real model at the end, the cache and the
+    whole compute buffer are taken on the card the moment the context is made. Everything above
+    this level is unchanged: the headers
     hold addresses the processor cannot read, and nothing in the graph, the allocators or the
     scheduler ever tries to.
   </p>
@@ -3846,7 +3946,7 @@ const label = (key: string) => key.split('@')[0];
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 8.7. A recording: the commands were run as shown. A small program asks the system, page by page, what is in memory behind each buffer of the run, at each step of it."
+    caption="Clip 8.7. A small program asks the system, page by page, what is in memory behind each buffer of the run, at each step of it."
   />
   <p>It is the probe behind the figure above, run as a command.</p>
 
@@ -3900,17 +4000,19 @@ const label = (key: string) => key.split('@')[0];
   />
 
   <p>
-    Writes into fields of headers, when things are made and when a graph is new; writes into
-    bytes, on every pass. A pass that keeps its graph writes no header at all.
+    Watch the second and third passes. The second has one token instead of five, its graph is
+    built anew, and every header of it is written again. The third keeps that graph: compared with
+    the pass before, not one header changed, and only bytes were written. And no pass ever writes
+    into the weights.
   </p>
 
   <h3 id="one-header">One header, followed</h3>
   <p>
     Take one header and follow it. The first node of the run’s graph is the rows of the token
-    table for the tokens of the pass; its header ends up named <code>{life.node.name}</code>. A
-    probe stood in front of every ggml function llama.cpp calls while it builds and places a
-    graph. It kept a copy of that header’s {life.header_bytes} bytes and compared after each
-    call. While the graph was computed, it compared again after every node:
+    table for the tokens of the pass; its header ends up named <code>{life.node.name}</code>. I
+    kept a copy of that header’s {life.header_bytes} bytes and compared it after every ggml
+    function llama.cpp calls while it builds and places a graph, then after every node while the
+    graph was computed:
   </p>
   <ExplainerVideo
     slug="ggml-run-header"
@@ -3978,8 +4080,7 @@ const label = (key: string) => key.split('@')[0];
     <figcaption class="mono">
       One header of the run of part 1, followed through a pass. The number beside a strip is how many of its bytes
       changed at that step (at the first step: how many are not zero). The short bar stays empty until the header’s
-      node has run; its red part is how many of the {n(life.node.bytes)} bytes changed, not which. Five runs gave the
-      same record.
+      node has run; its red part is how many of the {n(life.node.bytes)} bytes changed, not which.
     </figcaption>
   </figure>
   <p>
@@ -4034,8 +4135,8 @@ const label = (key: string) => key.split('@')[0];
   </figure>
   <p>
     Read the table from the bottom: the last three rows are all the ten reused passes did, and
-    none of them touches a header. The same run on a time axis, every one of those writes timed
-    on this machine:
+    none of them touches a header. Part 1 drew this run <a href={`${PART1}#timeline`}>to scale</a>
+    from above the line. Here it is from below, every one of those writes timed:
   </p>
   <figure class="fig">
     <p class="legend">
@@ -4093,7 +4194,7 @@ const label = (key: string) => key.split('@')[0];
     </div>
     <figcaption class="mono">
       The run of part 1 with {lanes.threads === 4 ? 'four' : lanes.threads} threads, from just before the model is loaded: the run of median length of {timeline.runs === 7 ? 'seven' : timeline.runs}
-      timed on this machine. The three passes at the bottom are drawn at one scale.
+      timed. The three passes at the bottom are drawn at one scale.
     </figcaption>
   </figure>
   <p>
@@ -4107,12 +4208,15 @@ const label = (key: string) => key.split('@')[0];
     milliseconds of computing and little else.
   </p>
   <p>
-    Part 1 ended on six questions about what llama.cpp takes from ggml. You can answer them now,
-    each in a sentence. A tensor is a header of {H} bytes. Adding an operation writes one more. A graph is the
-    list of them, inputs first. A buffer is a block on a device behind a small table of
-    functions. The allocators hand out offsets, the scheduler hands out devices, both by reading
-    headers. A backend is whatever can take a list of placed headers and leave the right bytes
-    behind each.
+    Part 1 ended on <a href={`${PART1}#boundary`}>six questions</a> about what llama.cpp takes from
+    ggml. You can answer them now, each in a sentence or two. A tensor is a header of {H} bytes,
+    and adding an operation writes one more. A graph is the list of them, inputs first. A buffer
+    is a block on a device behind a small table of functions. A backend is whatever can take a
+    list of placed headers and compute the bytes each one points at. The allocators hand out
+    offsets, the scheduler hands out devices, both by reading headers. And the file reader: before
+    it has bytes, a tensor is its header alone, with no buffer and no address; the file's bytes
+    become a tensor's when a buffer is laid over the mapped file and the header's
+    <code>data</code> is pointed into it, and in the run of this page nothing is copied.
   </p>
 
   <p>
@@ -4135,13 +4239,13 @@ const label = (key: string) => key.split('@')[0];
     The headers don't move. Only the bytes have further to go.
   </p>
 
-  <p>And the program behind this level's clips:</p>
+  <p>And the probe behind this level's clips, the last of its three commands with the graphics chip in the build:</p>
   <ExplainerVideo
     slug="ggml-run-run"
     width={1920}
     height={1080}
     loop={true}
-    caption="Clip 9.4. A recording: the three commands were run as shown. A small program prints the writes of the run in order: into headers when a graph is new, into bytes on every pass."
+    caption="Clip 9.4. Three commands. A small program prints the writes of the run in order: into headers when a graph is new, into bytes on every pass."
   />
   <p>
     Headers when a graph is new, bytes on every pass: the whole page in three commands.
@@ -4172,22 +4276,32 @@ const label = (key: string) => key.split('@')[0];
 
   <Callout title="How this page was made" variant="amber">
     <p>
-      The source is upstream llama.cpp at commit {COMMIT} ({COMMIT_DATE}); ggml is its directory
+      The source is upstream llama.cpp at commit {COMMIT} ({COMMIT_DATE}), the commit of part 1; ggml is its directory
       <span class="mono">ggml/</span>. The {Object.keys(REFS).length} places cited in the closed sections are kept in one
       table and checked against that source by a script: each must name the function on the line it gives. The
       mechanisms the page describes were checked again against master of 3 December 2026
       (<span class="mono">869790b69</span>): they still hold, and the few things master has changed since are noted
-      where they belong.
+      where they belong, each as “on master since this page's commit”.
     </p>
     <p>
-      The small program, the recording of the run and the other probes were built against the same commit and run on
-      one laptop, for the processor, and with a second build that adds the backend of its graphics chip (levels 3, 4
-      and 6). The measurements said to be from a machine with a graphics card were made with the CUDA backend. Every
-      size, offset, count and time on the page was printed by one of these programs.
+      Two machines were used. Almost everything was recorded on one laptop, with two builds of that commit: one with only
+      the processor backend, which recorded the run of part 1, and one that adds the backend of the laptop's graphics
+      chip, which is what the page calls “the chip” (levels 3, 4, 6 and 9). Where the page says “a graphics card” or
+      “the card”, the measurement was made on a second machine, which has one, with the CUDA backend.
     </p>
     <p>
-      The clips draw the same data: the diagram clips read printed values, the terminal clips are recordings of the
-      probes run as shown, and where a clip shows something that was not run, the clip or its caption says so.
+      The small program, the recording of the run and the other probes were built against the same commit. Every size,
+      offset, count and time on the page was printed by one of them. Each probe was run several times: the records the
+      figures draw came out the same in every run, and a time is the median of its runs. The diagram clips read those
+      printed values, the terminal clips are recordings of the probes run as shown, and where a clip shows something
+      that was not run, the clip or its caption says so.
+    </p>
+    <p>
+      Times move a little from one recording to the next. Part 1 timed making the context at {run.ms.context.toFixed(1)}
+      ms and a pass that keeps its graph at about {steady.toFixed(2)} ms, and levels 0 and 6 reuse its pass times; the log line in
+      level 6 says the reserve alone took 1.67 ms in the run that printed it; the time axis of level 9, the median of
+      {timeline.runs === 7 ? 'seven' : timeline.runs} recordings with the probe in place, has {rtMs(rtMed.context)} and
+      {rtMs(rtMed.kept)} ms. Same run, same work.
     </p>
   </Callout>
 </ProseLayout>
