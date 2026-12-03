@@ -38,7 +38,7 @@ export const PARTS: Part[] = [
   // -- programs ---------------------------------------------------------------------------------
   {
     id: 'app', row: 'programs', name: 'llama', where: 'app/', lines: 219, target: 'llama-app (binary: llama)',
-    says: 'One binary with subcommands: llama serve, llama cli, llama download. It holds no logic of its own: each subcommand is the main function of a tool, linked in as a library.',
+    says: 'One binary with subcommands: llama serve, llama cli, llama quantize, llama download. Eight of them are the main functions of tools, linked in as libraries; a few, such as download, are its own.',
     uses: ['server', 'cli', 'completion', 'tools'], see: 'around',
   },
   {
@@ -57,7 +57,7 @@ export const PARTS: Part[] = [
     uses: ['common', 'lib-api'], see: 'around',
   },
   {
-    id: 'tools', row: 'programs', name: 'other tools', where: 'tools/ (14 more directories)', lines: 11675,
+    id: 'tools', row: 'programs', name: 'other tools', where: 'tools/ (15 more directories)', lines: 11675,
     target: 'llama-quantize, llama-bench, llama-perplexity, llama-imatrix, llama-gguf-split, llama-tokenize, …',
     says: 'One job each: shrink a file (quantize), measure speed (bench) or quality (perplexity), split a file, print the tokens of a text.',
     uses: ['common', 'lib-api'], see: 'around',
@@ -82,7 +82,7 @@ export const PARTS: Part[] = [
   {
     id: 'ui', row: 'helpers', name: 'the web app', where: 'ui/', lines: 135843, counted: '.ts and .svelte, with its tests',
     target: 'llama-ui (the built files, embedded in the server)',
-    says: 'The chat page that llama-server serves. A separate web project; its built files are compiled into the server binary as data.',
+    says: 'The chat page that llama-server serves. A separate web project; its built files are compiled into the server binary as data (by default downloaded already built).',
     uses: [], see: 'around',
   },
 
@@ -94,7 +94,7 @@ export const PARTS: Part[] = [
   },
   {
     id: 'lib-model', row: 'library', name: 'model and loader', where: 'src/llama-model.*, llama-model-loader.*, llama-arch.*, llama-hparams.*, llama-mmap.*', lines: 12662,
-    says: 'Reads a model file and holds the result: the settings, one entry per tensor, and the buffers the weights are in. It also knows which of the 180 architectures a file is.',
+    says: 'Reads a model file and holds the result: the settings, one entry per tensor, and the buffers the weights are in. It also knows which of about 180 architectures a file is.',
     uses: ['lib-vocab', 'lib-memory', 'lib-models', 'ggml-gguf', 'ggml-backend', 'ggml-core'], see: 'load',
   },
   {

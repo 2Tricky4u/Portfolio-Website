@@ -1,0 +1,56 @@
+---
+// A placeholder for an explainer clip that is planned but not made yet: a 16:9 frame the size the
+// clip will take, and its draft caption. Replace it with <ExplainerVideo slug=... /> once the clip
+// is published (same slug, same caption, edited).
+interface Props {
+  slug: string;
+  caption: string;
+}
+const { slug, caption } = Astro.props;
+---
+
+<figure class="clip-slot" data-clip-slot={slug}>
+  <div class="frame">
+    <span class="what mono">clip in progress</span>
+    <span class="slug mono">{slug}</span>
+  </div>
+  <figcaption><span class="wip mono">draft</span> {caption}</figcaption>
+</figure>
+
+<style>
+  .clip-slot {
+    margin: var(--space-5) 0;
+  }
+  .frame {
+    aspect-ratio: 16 / 9;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    border: 2px dashed var(--border);
+    border-radius: 6px;
+    background: var(--bg-1);
+  }
+  .what {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+  .slug {
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+  .clip-slot figcaption {
+    margin-top: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    text-align: center;
+  }
+  .wip {
+    color: var(--amber);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-right: 0.4em;
+  }
+</style>

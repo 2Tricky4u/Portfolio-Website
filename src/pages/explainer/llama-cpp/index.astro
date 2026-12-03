@@ -20,6 +20,7 @@ import RepoMap from '../../../components/llamacpp/RepoMap.astro';
 import RunPipeline from '../../../components/llamacpp/RunPipeline.astro';
 import GgufFile from '../../../components/llamacpp/GgufFile.astro';
 import ProcessCall from '../../../components/llamacpp/ProcessCall.astro';
+import ClipSlot from '../../../components/ClipSlot.astro';
 import { PARTS, ROWS } from '../../../data/llamacpp/parts';
 import { REFS, at, COMMIT, COMMIT_DATE } from '../../../data/llamacpp/refs';
 import run from '../../../data/llamacpp/run-stories260k.json';
@@ -52,6 +53,7 @@ const TIMELINE = [
   ...later.map((c, i) => ({ name: `pass ${i + 2}`, ms: c.ms_process, tone: 'tok' })),
 ];
 const timelineAll = TIMELINE.reduce((a, t) => a + t.ms, 0);
+const setup = run.ms.backend_init + run.ms.load + run.ms.context;
 const printed = run.calls.map((c) => c.piece).join('');
 
 // -- level 2: who exists when (the steps are those of the run figure) -----------------------------
@@ -283,28 +285,30 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   variant="writeup"
 >
   <p>
-    <a href={TOKEN_TO_LOGIT}>Token to Logit</a> explained what a language model computes between a
-    text and the next token. This page is about the program that computes it. It takes one such
-    program, <strong>llama.cpp</strong>, and opens it from the top down: what is in its
-    repository, which part uses which, and what each part does while one real prompt is turned
-    into text.
+    You give a program a model file and a prompt, and text comes back. <a href={TOKEN_TO_LOGIT}>Token
+    to Logit</a> explained what the model computes in between. This page is about the program that
+    does the computing, <strong>llama.cpp</strong>. We'll open it from the top down: what is in
+    its repository, which part uses which, and what each part does while a prompt becomes text.
   </p>
   <p>
-    The specifics come from two places. One is a real run: llama.cpp's own smallest example
-    program, a model of 1.2 megabytes called <span class="mono">stories260K</span>, and the prompt
-    <span class="mono">Once upon a time</span>. The other is the source itself, at one fixed commit
-    of the repository (<span class="mono">{COMMIT}</span>, {COMMIT_DATE}). Every number on the page
-    was either printed by that run or counted in that source.
+    To keep it concrete, we'll follow one real run the whole way: llama.cpp's own smallest
+    example program, a model of 1.2 megabytes called <span class="mono">stories260K</span>, and
+    the prompt <span class="mono">Once upon a time</span>. The run is over in {ms(timelineAll)}
+    milliseconds, and on the processor it goes through the same code a large model would. Every
+    number on the page was printed by that run, by a small probe built around it, or counted in
+    the source at one fixed commit (<span class="mono">{COMMIT}</span>, {COMMIT_DATE}). Here is the
+    text it printed, cut mid-sentence because twelve tokens is all it was asked for:
   </p>
+  <p class="run-out mono">{run.prompt}<span class="llama">{printed}</span></p>
   <p>
-    The page has three parts. This first part stays inside llama.cpp and stops where it hands
-    the arithmetic to the library underneath, <strong>ggml</strong>.
-    <a href="/explainer/llama-cpp/ggml/">Part 2</a> opens ggml the same way. Part 3 is <a href="/explainer/llama-cpp/atlas/">an atlas</a>: the map of level 0
-    measured from the source, down to files and functions, to explore rather than to read.
-    Names of functions and files are part of the subject here, so they appear in the text; their
-    exact places in the source, and the longer tables, are kept in closed sections marked
-    <span class="src mono">in the source</span>. The page reads from start to end without
-    opening any of them.
+    This is the first of three parts. It stays inside llama.cpp and stops at the line where
+    llama.cpp hands the arithmetic to the library underneath, <strong>ggml</strong>.
+    <a href="/explainer/llama-cpp/ggml/">Part 2</a> opens ggml the same way, and part 3 is
+    <a href="/explainer/llama-cpp/atlas/">an atlas</a>: the map of level 0 measured from the source,
+    down to files and functions, to explore rather than to read. Function and file names are part
+    of the subject, so they appear in the text. Where they live in the source, and the longer
+    tables, are in closed sections marked <span class="src mono">in the source</span>; you can
+    read the page from start to end without opening any of them.
   </p>
 
   <nav class="toc mono" aria-label="Contents">
@@ -375,10 +379,13 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
 
   <h3 id="map">The map</h3>
   <p>
-    llama.cpp is not one program. It is one library, <strong>libllama</strong>, with programs
-    above it and a second library, <strong>ggml</strong>, below it. The map has five rows, and
-    it reads in one direction: a part uses parts of its own row or of the rows below, and
-    never one above.
+    Let's start with the whole repository, before following anything through it. Clone it and
+    you get 24 directories at the top (not counting the hidden ones), and their names don't say
+    which one uses which. The answer fits on one map. llama.cpp is not one program: it is one
+    library, <strong>libllama</strong>, with programs above it and a second library,
+    <strong>ggml</strong>, below it. The map has five rows, and it reads in one direction: a part
+    uses parts of its own row or of the rows below, never one above. Point at a part to see
+    which:
   </p>
   <RepoMap>
     Point at a part, or tab to it, to see what it is. The parts it uses get a blue edge, the parts that use it an amber one.
@@ -388,17 +395,18 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     This map was drawn by reading. <a href="/explainer/llama-cpp/atlas/">The atlas</a> is the same map
     measured: {n(atlas.counts.symbols)} definitions and the {n(atlas.counts.edges)} references between them, to search and to walk.
   </p>
-  <p>Three things on this map are worth keeping for the rest of the page.</p>
+  <p>Three things on this map will matter for the rest of the page.</p>
   <ul>
     <li>
       <strong>One door.</strong> Every program reaches the model through a single file of about
       1 800 lines, <code>include/llama.h</code>. What is behind it can change, and does, without
-      the programs changing.
+      the programs changing. (The helper library and the server also use a few functions that
+      are not in it yet; level 2 says which file holds them.)
     </li>
     <li>
-      <strong>libllama does no arithmetic.</strong> It knows what a model is: its file, its
-      vocabulary, its memory, the order of its operations. The operations themselves, and the
-      memory they run in, belong to ggml.
+      <strong>libllama does none of the model's arithmetic.</strong> It knows what a model is:
+      its file, its vocabulary, its memory, the order of its operations. The operations
+      themselves, and the memory they run in, belong to ggml.
     </li>
     <li>
       <strong>The same operations exist many times.</strong> Under ggml there is one backend
@@ -408,8 +416,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
 
   <h3 id="size">Where the code is</h3>
   <p>
-    The third point is visible in the sizes. Counted in lines of C and C++, with the shader and
-    kernel files of the backends, the five rows of the map hold {n(sizeAll)} lines.
+    The third point shows when you count. Before you look, a guess: which of the five rows is
+    the largest? Here are the lines of C and C++ in each, with the shader and kernel files of the
+    backends:
   </p>
   <figure class="fig">
     <div class="bars mono">
@@ -429,24 +438,25 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </figcaption>
   </figure>
   <p>
-    The backends are {Math.round((backends / sizeAll) * 100)} % of it. The library that knows
-    what a language model is, libllama, is {n(libLines)} lines, and {n(archLines)} of those are
-    the files that describe one architecture each. So most of the repository is the same
-    arithmetic written again for another processor, and most of the library is the same pass
-    written again for another model. What is left, the part every run goes through, is small
-    enough to follow in one page.
+    The backends: {Math.round((backends / sizeAll) * 100)} % of the {n(sizeAll)} lines. The
+    library that knows what a language model is, libllama, is {n(libLines)} lines, and
+    {n(archLines)} of those are files that describe one architecture each. So most of the
+    repository is the same arithmetic written again for another processor, and most of the
+    library is the same pass written again for another model. What's left, the part every run
+    goes through, is small enough to follow in one page. That's the part we'll follow.
   </p>
 
   <h3 id="build">What the build says</h3>
   <p>
-    The rows are not a way of drawing: they are how the repository is compiled. The example
+    The rows aren't just a way of drawing: they are how the repository is compiled. The example
     program of this page is built from one source file and one library, <span class="mono">llama</span>.
     That library is linked to <span class="mono">ggml</span>, and ggml to the backends that were
     switched on when it was built. The larger programs add the helper library,
-    <span class="mono">llama-common</span>, in between. Each tool is compiled as a library with a
-    main function of five lines, so that a single program named <span class="mono">llama</span>
-    can offer them all as subcommands: <span class="mono">llama serve</span>,
-    <span class="mono">llama cli</span>, <span class="mono">llama download</span>.
+    <span class="mono">llama-common</span>, in between. Eight of the tools, the server and the
+    chat program among them, are also compiled as libraries with a main function of five lines,
+    so that one program named <span class="mono">llama</span> can offer them as subcommands, next
+    to a few of its own: <span class="mono">llama serve</span>, <span class="mono">llama cli</span>,
+    <span class="mono">llama quantize</span>, <span class="mono">llama download</span>.
   </p>
 
   <InLlamaCpp id="source-0" tag="in the source" title="the directories of the repository, and the libraries the build makes">
@@ -485,14 +495,21 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </div>
     <p class="note mono">
       A backend is switched on by an option of the build named after it: GGML_CUDA, GGML_METAL, GGML_VULKAN, and so on
-      (ggml/CMakeLists.txt). The processor backend is always built.
+      (ggml/CMakeLists.txt). The processor backend has one too, <code>GGML_CPU</code>, and it is the only one on by
+      default.
+    </p>
+    <p class="note mono">
+      On master of 3 December 2026 (<span class="mono">869790b69</span>) the counts have grown: 19 backend directories
+      (an experimental one, <code>ggml-hrx</code>, was added), 192 architecture files in <code>src/models/</code>, and 184
+      architectures in <code>llm_arch</code> against 179 at the commit of this page. The structure is the same.
     </p>
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> Programs, then helpers, then libllama, then ggml, then one backend
-    per kind of hardware; each row uses only what is below it; the programs see one header.
-    <strong>Next:</strong> one program going down through all five rows, once.
+    <strong>What to keep.</strong> You can now place any directory of the repository in one of five rows:
+    programs, helpers, libllama, ggml, one backend per kind of hardware. Each row uses only what is below it, and
+    every program sees the library through one header. <strong>Next:</strong> one program going down through all
+    five rows, once.
   </p>
 
   <!-- ====================================================================== -->
@@ -505,26 +522,29 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
 
   <h3 id="run">Twelve steps</h3>
   <p>
-    The program followed here is <code>examples/simple</code>: 238 lines, the smallest complete
-    program in the repository, and one that uses nothing but the public header. It loads a
-    model, feeds it a prompt, and prints the tokens the model continues with. It was run once,
-    with a clock around every call, on the prompt <span class="mono">Once upon a time</span>.
+    Now let's send one program down through those rows. It's <code>examples/simple</code>: 238
+    lines, the smallest complete program in the repository, and it uses nothing but the public
+    header. It loads a model, feeds it a prompt, and prints the tokens the model continues with.
+    I ran it once on the prompt <span class="mono">Once upon a time</span>, with a clock around
+    every call. Step through the run, and keep an eye on what exists at each step:
   </p>
   <RunPipeline>
     One recorded run of <span class="mono">llama-simple</span> on <span class="mono">stories260K.gguf</span>.
     A dashed outline is a thing the run has not created yet. Times are from this one run and change a little from run to run.
   </RunPipeline>
   <p>
-    The figure has one thing to show above all: the order in which things come to exist. The
-    model object is made from the file. The context is made from the model. The sampler and the
-    batch are made on their own. Only then does anything get computed, and what is computed,
-    again and again, is one call: <code>llama_process</code>.
+    What the figure shows above all is the order in which things come to exist. The model
+    object is made from the file, the context from the model; the sampler and the batch are made
+    on their own. Only then is anything computed, and what is computed, again and again, is one
+    call: <code>llama_process</code>.
   </p>
 
   <h3 id="timeline">The run to scale</h3>
   <p>
-    Here is the same run with time drawn to scale. The whole of it took {ms(timelineAll)} milliseconds, because the
-    model is tiny; what carries over to any model is the pattern.
+    A guess before the next figure: in a run that generates twelve tokens, which takes longer,
+    getting ready or generating? Here is the same run with time drawn to scale. The whole of it
+    took {ms(timelineAll)} milliseconds, because the model is tiny; what carries over to any model
+    is the shape:
   </p>
   <figure class="fig">
     <div class="timeline" role="img" aria-label="The run as a bar of time, one piece per call">
@@ -542,14 +562,18 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </figcaption>
   </figure>
   <p>
-    Setting up takes as long as generating a dozen tokens, and it is paid once. The first pass
-    costs more than the later ones because it carries the {first.n_tokens} tokens of the prompt;
-    every later pass carries one. With a larger model every piece of the bar grows, and the
-    pattern stays.
+    Generating, but only just: the twelve passes took {ms(timelineAll - setup)} ms, getting ready
+    {ms(setup)}. That is as long as about {Math.round(setup / perToken)} tokens, and it is paid
+    once. Its slowest piece isn't loading the model: finding the devices
+    took {ms(run.ms.backend_init)} ms, loading {ms(run.ms.load)}, because the model's bytes were
+    mapped rather than read (level 3 shows how). The first pass costs more than the later ones
+    because it carries the {first.n_tokens} tokens of the prompt; every later pass carries one.
+    With a larger model every piece of the bar grows, but the shape stays: a cost paid once,
+    then a short loop.
   </p>
 
   <h3 id="rhythms">Four rhythms</h3>
-  <p>The twelve steps fall into four groups, by how often they happen.</p>
+  <p>Sorted by how often they happen, the twelve steps fall into four groups:</p>
   <figure class="fig">
     <div class="four">
       <div class="card">
@@ -618,8 +642,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> File → model → context → (batch → pass → scores → token → text), the part in
-    brackets once per token. <strong>Next:</strong> the four things the program holds while this happens.
+    <strong>What to keep.</strong> You can now read any program built on llama.cpp as the same run: file → model →
+    context, then (batch → pass → scores → token → text) once per token. <strong>Next:</strong> the four things the
+    program holds while this happens.
   </p>
 
   <!-- ====================================================================== -->
@@ -632,9 +657,10 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
 
   <h3 id="objects">What each holds</h3>
   <p>
-    The header gives a program four kinds of object. It never sees inside them: it gets a
-    handle, and passes it back to functions. They differ in what they hold and in whether a
-    pass changes them.
+    Count what the program of the run held in its hands: a model, a context, a sampler and a
+    batch. Those are the four kinds of object the header gives a program. It never sees inside
+    them: it gets a handle and passes it back to functions. What tells them apart is what each
+    holds, and whether a pass changes it:
   </p>
   <figure class="fig">
     <div class="two">
@@ -675,12 +701,21 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </figure>
   <p>
     The split between the first two is the one that matters. Everything that is expensive to
-    build and never changes is in the model; everything that belongs to one use of it is in
-    the context. That is why a server can answer several people with one copy of the weights,
-    and why a conversation can be thrown away without loading anything again.
+    build and never changes is in the model; everything that belongs to one use of it is in the
+    context. If you think in processes, a crude analogy: the model is a program's code, mapped
+    read-only and shared; a context is one process running it, with memory of its own. (The
+    analogy stops at that memory: a context's is not a stack but a cache of what the model has
+    read so far, level 4.) That is why a server can answer several people with one copy of the
+    weights, and why a conversation can be thrown away without loading anything again.
   </p>
 
+  <ClipSlot
+    slug="model-contexts"
+    caption="Clip 2.1. One model, two contexts: the weights exist once, each context adds its own cache and scratch space, and freeing a context leaves the model untouched. Memory and time measured at each step."
+  />
+
   <h3 id="lifetimes">Who exists when</h3>
+  <p>The order in which the run made them wasn't a choice. Here is when each exists, step by step:</p>
   <figure class="fig">
     <div class="life mono">
       <p class="steps" aria-hidden="true">
@@ -702,8 +737,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </figcaption>
   </figure>
   <p>
-    The order is forced by what each needs: a context is made from a model, and a batch is made
-    for a context. A model must therefore outlive every context made from it.
+    Each is made from what is above it: a context from a model, a batch for a context. So a
+    model must outlive every context made from it, and a program frees them in the reverse
+    order.
   </p>
 
   <InLlamaCpp id="source-2" tag="in the source" title="the public header by sections, and what stands behind each handle">
@@ -741,9 +777,8 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> The model is the file in memory and never changes; the context is one use of it and
-    changes at every pass; a batch is a request; a sampler is a rule. <strong>Next:</strong> how the first of them comes
-    out of a file.
+    <strong>What to keep.</strong> You can now say which object a call changes: the model never, the context at every
+    pass. A batch is a request, a sampler a rule. <strong>Next:</strong> how the first of them comes out of a file.
   </p>
 
   <!-- ====================================================================== -->
@@ -756,9 +791,11 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
 
   <h3 id="gguf">The file</h3>
   <p>
-    A model is one file, in a format named GGUF. It holds three kinds of thing, one after the
-    other: settings, as pairs of a name and a value; a table of contents, with one record per
-    tensor; and the weights. Here is the file of the run, with nothing left out.
+    The run's model is one file of {n(gguf.file_bytes)} bytes. Before it can compute anything,
+    the program has to turn that file into a model object, so let's open the file first. Its
+    format is named GGUF, and it holds three kinds of thing, one after the other: settings, as
+    pairs of a name and a value; a table of contents, with one record per tensor; and the
+    weights. Here is the whole file, with nothing left out:
   </p>
   <GgufFile caption="The real file of the run, read byte by byte. Point at a piece of any of the three bars." />
   <p>
@@ -776,7 +813,7 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   <h3 id="load">Six steps</h3>
   <p>
     Loading goes through the file in the order it is written, and stops being general as late
-    as it can. On the right is what the run printed at each step.
+    as it can. Here are its six steps, each with what the run printed at that point:
   </p>
   <figure class="fig">
     <ol class="steps-log">
@@ -797,19 +834,23 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </figcaption>
   </figure>
   <p>
-    The second step is where libllama stops being one program for all models. The library
+    Look at step 2: that's where libllama stops being one program for all models. The library
     knows about 180 architectures by name. For each there is one class, in one file, and from
     this step on that class is asked three things: which settings to read, which tensors to
     expect, and (at every pass, level 6) which operations to run.
   </p>
 
+  <ClipSlot
+    slug="arch-questions"
+    caption="Clip 3.1. The name in the file picks one class of about 180. Two real models are asked the same three questions, their settings, their tensors and their graph, and give different answers."
+  />
+
   <h3 id="mmap">Mapped, not copied</h3>
   <p>
-    The last step is the one that makes loading fast. The run printed
-    <span class="mono">load_mode = mmap</span>: the file was not read into memory. The operating
-    system was asked to make the file appear at an address, and each tensor was given a pointer
-    into it. The bytes come from the disk when they are first touched, and stay shared with any
-    other program that maps the same file.
+    Step 6 is the one that makes loading fast. The run printed
+    <span class="mono">load_mode = mmap</span>: the file was never read into memory. The program
+    asked the operating system to make the file appear at an address, and gave each tensor a
+    pointer into it. Here is one tensor of the run, found that way:
   </p>
   <figure class="fig">
     <div class="mapped mono">
@@ -834,6 +875,12 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </figcaption>
   </figure>
   <p>
+    The model object holds the tensor's name, its shape and that address, and no copy of its
+    bytes. They come from the disk when they are first touched, and stay shared with any other
+    program that maps the same file. That, and a file of 1.2 megabytes, is why loading took
+    {ms(run.ms.load)} ms.
+  </p>
+  <p>
     This only works when the device that computes can read the computer's ordinary memory. A
     graphics card has memory of its own: for the layers assigned to one, a buffer is created
     there and the bytes are copied into it from the mapping. Which layers go where is decided
@@ -843,10 +890,13 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
 
   <h3 id="convert">Where files come from</h3>
   <p>
-    Nobody writes a GGUF file by hand, and llama.cpp does not train models. A model is
+    Nobody writes a GGUF file by hand, and llama.cpp doesn't train models. A model is
     published by its authors as weights in another format with a description of its own. The
     Python in the repository rewrites that into one GGUF file: for each family of models a
-    small class says how its settings and tensors are renamed to the names used above.
+    small class says how its settings and tensors are renamed to the names used above. For a
+    LLaMA model published on Hugging Face, the tensor called
+    <span class="mono">model.layers.0.self_attn.q_proj.weight</span> there becomes
+    <span class="mono">blk.0.attn_q.weight</span>, the tensor of the figure above.
     Quantising, storing the weights in fewer bits, is a second step from one GGUF file to
     another, done by a program of the tools row with a function of the library.
   </p>
@@ -898,9 +948,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> A file is settings, a table of contents and weights; loading reads the first two,
-    chooses the class of the architecture, and points the tensors at the third. <strong>Next:</strong> what must exist
-    on top of a model before it can be run.
+    <strong>What to keep.</strong> You can now say what loading a model costs: reading the settings and the table of
+    contents, choosing the class of the architecture, and pointing the tensors at bytes that stay on disk until they
+    are used. <strong>Next:</strong> what must exist on top of a model before it can run.
   </p>
 
   <!-- ====================================================================== -->
@@ -913,8 +963,8 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
 
   <h3 id="context">Built once</h3>
   <p>
-    A model on its own cannot be run: there is nowhere to keep what a pass computes. Creating a
-    context builds all of that, in this order.
+    A model on its own can't be run: there is nowhere to keep what a pass computes, and nowhere
+    to put the result. Creating a context builds all of that, in this order:
   </p>
   <ol class="built">
     <li>
@@ -933,18 +983,27 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
       cache of keys and values: one row per token it can hold, in every block.
     </li>
     <li>
-      <strong>Measure the largest pass.</strong> The graph of the largest batch the context will accept is built, and
+      <strong>Measure the largest pass.</strong> The graph of the largest piece the context will compute at once is built, and
       ggml's scheduler is asked how much scratch space it would need. That space is set aside now. Nothing is computed.
     </li>
   </ol>
+  <p>The run's own log while its context was created, in the same order:</p>
   <figure class="fig">
     <pre class="said mono wide">{log(/^llama_context: (n_ctx |n_batch|n_ubatch)|n_ctx_seq \(|output buffer|llama_kv_cache: size|worst-case|compute buffer size =|graph: nodes/).join('\n')}</pre>
     <figcaption class="mono">What the run printed while the context was created, in order. 164 is the number of operations of one pass.</figcaption>
   </figure>
+  <p>
+    You can follow the list in it. The run asked for room for 16 tokens and got 256 cells. It
+    will never compute more than 5 tokens at once, the prompt, so its largest pass is a pass of 5
+    tokens. The cache was made, 256 cells in each of 5 blocks, and then that pass was measured:
+    164 operations.
+  </p>
 
   <h3 id="holds">What it holds</h3>
   <p>
-    After this step, everything the run will ever use exists. To one scale:
+    After this step, everything the run will ever use exists. One more guess: next to
+    {ms(HOLD[0].mib)} MiB of weights, how much scratch space does one pass through five blocks
+    need? The four blocks of memory of the run, to one scale:
   </p>
   <figure class="fig">
     <div class="bars mono wide-name">
@@ -966,23 +1025,23 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     In this tiny model the weights dominate. The cache grows with the number of tokens the
     context can hold, and in a real model with a long context it can reach the size of the
     weights; <a href={`${TOKEN_TO_LOGIT}#level-4`}>Token to Logit, level 4</a> works that out. The
-    scratch space is the surprise: one pass through five blocks needs 0.02 MiB, because an
-    intermediate result is thrown away as soon as nothing needs it any more and its place is
-    used again. Working that out is ggml's job, and the subject of part 2.
+    scratch space is the surprise: 0.02 MiB, because an intermediate result is thrown away as
+    soon as nothing needs it any more, and its place is used again. Working that out is ggml's
+    job, and the subject of part 2.
   </p>
 
   <h3 id="reserve">Measured in advance</h3>
   <p>
     The last step of the list is why the loop of level 1 never waits for memory. The context
-    does not know which batches will come, so it builds the two extreme ones: the largest batch
-    it accepts, and a batch of one token. It keeps the larger of the two answers. The run's log
-    shows both: a graph for 5 tokens, the size of its largest batch, and a graph for 1.
+    doesn't know which batches will come, so it builds the two extreme passes: the largest piece
+    it will compute at once, and one token for each text it holds. It keeps the larger of the two
+    answers. The run's log shows both, a graph for 1 token and a graph for 5.
   </p>
   <p>
     The memory is behind an interface for the same reason the architectures are classes: there
-    are several kinds, and the context does not want to know which one it has. It asks three
+    are several kinds, and the context doesn't want to know which one it has. It asks three
     things of any memory: is there room for this batch, write this batch down, and forget this
-    part of this text.
+    part of this text. Remember the first one; the next level puts it to work.
   </p>
 
   <InLlamaCpp id="source-4" tag="in the source" title="the constructor, the kinds of memory, the settings of a context">
@@ -997,8 +1056,8 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
       </li>
       <li>
         The measuring is <code>llama_context::sched_reserve</code> ({at('llama_context::sched_reserve')}): it creates
-        ggml's scheduler, pretends the memory is full, and reserves the graph of the largest batch, then of one token,
-        then of the largest batch again.
+        ggml's scheduler, pretends the memory is full, and reserves the graph of the largest piece
+        (<code>min(n_ctx, n_ubatch)</code> tokens), then of one token per text, then of the largest piece again.
       </li>
       <li>
         The output buffer: <code>llama_context::output_reserve</code> ({at('llama_context::output_reserve')}).
@@ -1023,8 +1082,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> A context is a memory, a scratch space measured in advance and a place for results;
-    after it is created, a pass allocates nothing. <strong>Next:</strong> one pass, from the inside.
+    <strong>What to keep.</strong> You can now say why a pass never waits for memory: its context set aside a memory,
+    a scratch space measured in advance and a place for results before the first token. <strong>Next:</strong> one
+    pass, from the inside.
   </p>
 
   <!-- ====================================================================== -->
@@ -1037,9 +1097,10 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
 
   <h3 id="process">Eleven steps</h3>
   <p>
-    The figure follows the first call of the run: the five tokens of the prompt. On the left
-    are the two things the call starts from, the batch and the memory. In the middle is the
-    thing it builds, the graph. On the right is ggml, and the buffer the result ends in.
+    Until now <code>llama_process</code> was one box of the run. Let's open it on the first call,
+    the five tokens of the prompt. On the left are the two things the call starts from, the
+    batch and the memory; in the middle, what it builds, the graph; on the right, ggml, and the
+    buffer the result ends in. Step through it:
   </p>
   <ProcessCall>
     The first call of the recorded run. Six of the 256 cells of the memory are drawn. A dashed red cell is reserved; a
@@ -1055,6 +1116,19 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     The batch is checked before the memory is asked; the memory finds room for the whole batch
     before any part of it is written down; and only then is anything computed.
   </p>
+  <p>
+    I wanted to see that hold, so I sent a batch of 80 tokens to a context with 200 of its 256
+    cells in use. The memory tried the batch on its cells, found 24 tokens without a place,
+    and undid the trial. The call returned 1 after 0.07 ms, and the context's saved state was
+    the same before and after, byte for byte. A batch whose positions don't follow the text is
+    stopped even earlier, at the check. Both refusals leave nothing behind. A pass that is
+    stopped while it computes is different: what it already finished stays.
+  </p>
+
+  <ClipSlot
+    slug="process-refuse"
+    caption="Clip 5.1. A batch of 80 tokens with 56 cells free: the memory tries it on its table of cells, undoes the trial, and the call returns 1 after 0.07 ms with the context unchanged, byte for byte. Then the earlier refusal at the check, the two ways of going on, and the one exception: a pass stopped while it computes keeps what was finished."
+  />
 
   <h3 id="reuse">The second call</h3>
   <p>
@@ -1062,7 +1136,7 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     one cell to find. At step 6 the graph of the first call cannot be used: it was built for
     five tokens. A new one is built, for one. From the third call on, the batch has the same
     shape as the one before, and step 6 is skipped: the graph is kept and only its inputs are
-    filled again. The run's log counts it: twelve calls, two graphs built, ten reused.
+    filled again. The run's log counts it:
   </p>
   <figure class="fig">
     <div class="calls mono">
@@ -1083,8 +1157,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </figcaption>
   </figure>
   <p>
-    This is the steady state of every program built on the library: one token in, the same
-    graph, new inputs, one row of scores out.
+    Twelve calls, two graphs built, ten reused. This is the steady state of every program built
+    on the library: one token in, the same graph, new inputs, one row of scores out. Boring, and
+    that's the point.
   </p>
 
   <InLlamaCpp id="source-5" tag="in the source" title="the chain of calls inside llama_process, and what it returns">
@@ -1123,27 +1198,37 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
         A pass over more than one token runs on the threads set for batches, a pass over one token on the threads set
         for generation; both default to 4.
       </li>
+      <li>
+        The refusal of the text was measured by <span class="mono">probes/batch_fit.cpp</span> in the explainers
+        repository, built against the same commit, on the same model: a context of 256 cells, pieces of 32 tokens, 200
+        cells filled first. The trial is <code>llama_kv_cache::prepare</code> ({at('llama_kv_cache::prepare')}): for each
+        piece it finds a slot and writes the piece down, then it restores every cell in reverse order. The time
+        is the median of five runs; the comparison is of the bytes of <code>llama_state_get_data</code> before and after,
+        and of the next token's 512 scores against a context that was never refused.
+      </li>
     </ul>
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> Check, find room, claim it, build or keep the graph, place it, fill it, compute,
-    collect. Only the last two touch the weights. <strong>Next:</strong> who writes the graph.
+    <strong>What to keep.</strong> You can now follow any call of <code>llama_process</code>: check, find room, claim
+    it, build or keep the graph, place it, fill it, compute, collect. Only the computing touches the weights.
+    <strong>Next:</strong> who writes the graph.
   </p>
 
   <!-- ====================================================================== -->
   <p class="level mono" id="level-6">level 6</p>
   <h2>The graph layer</h2>
-  <p class="question">How does one library run 180 different kinds of model?</p>
+  <p class="question">How does one library run about 180 different kinds of model?</p>
   <Where at={['model', 'graph', 'memory']}>
     <p>Step 6 of the call. This is the largest part of libllama by far, and the only one that knows what a transformer is.</p>
   </Where>
 
   <h3 id="arch">One class per architecture</h3>
   <p>
-    The answer is in <code>src/models/</code>: 187 files, {n(archLines)} lines, one architecture
-    each. Everything else in the library is written once. An architecture is a class with
-    three things to say.
+    Level 3 left a promise: from step 2 of loading, one class answers for the architecture.
+    Those classes live in <code>src/models/</code>: 187 files, {n(archLines)} lines, one
+    architecture each. Everything else in the library is written once. Each class answers the
+    same three questions:
   </p>
   <figure class="fig">
     <div class="three">
@@ -1175,8 +1260,8 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   <h3 id="builder">A builder, line by line</h3>
   <p>
     The class of the run's model is the plain LLaMA layout. Its graph is written in about 130
-    lines, and it reads like the list of steps of <a href={`${TOKEN_TO_LOGIT}#level-10`}>Token to
-    Logit, level 10</a>, because that is what it is.
+    lines, and if you've read <a href={`${TOKEN_TO_LOGIT}#level-10`}>Token to Logit, level 10</a>,
+    you'll recognise it: it's that list of steps, in code. Here are the lines that do something:
   </p>
   <figure class="fig">
     <ol class="builder mono">
@@ -1206,6 +1291,14 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     Each brick, in turn, is a handful of calls to ggml that each add one operation to the
     graph. The two lines of the figure that call ggml directly, the two additions, show what
     the bricks are made of. Thirteen lines of builder become the 164 operations of the run.
+  </p>
+  <p>
+    This is a choice, and the best-known library of model code made the opposite one on
+    purpose. Hugging Face's transformers keeps everything a model needs in that model's own
+    file, so that attention is, in the words of
+    <a href="https://huggingface.co/blog/transformers-design-philosophy">its design note</a>,
+    "more or less copied over 50 times". To read one model there, you open one file. Here you
+    open two, the model's file and the bricks, and in exchange a fix to attention is made once.
   </p>
   <p>
     After the architecture's own part, the library adds a short tail that is the same for
@@ -1251,8 +1344,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> One class per architecture, saying its settings, its tensors and its graph; shared
-    bricks under them; a graph is a description. <strong>Next:</strong> what happens to the scores once the pass is done.
+    <strong>What to keep.</strong> You can now open any file of <code>src/models/</code> and read it: its settings, its
+    tensors, and a graph made of shared bricks. A graph is a description; building it computes nothing.
+    <strong>Next:</strong> what happens to the scores once the pass is done.
   </p>
 
   <!-- ====================================================================== -->
@@ -1266,8 +1360,8 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   <h3 id="sample">The choice</h3>
   <p>
     A pass leaves a row of scores in the context: 512 numbers here, one per token of the
-    vocabulary. Choosing is a separate call on a separate object. These are the three highest
-    scores of the first three passes of the run, and the token the sampler took each time.
+    vocabulary. Choosing one is a separate call, on a separate object, the sampler. Here are the
+    three highest scores after each of the first three passes, and the token the sampler took:
   </p>
   <figure class="fig">
     <div class="tops mono">
@@ -1291,8 +1385,13 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </figcaption>
   </figure>
   <p>
-    Then the vocabulary turns the id into its piece of text, and the program prints it:
-    <span class="mono">{run.prompt}</span><span class="mono llama">{printed}</span>. A token is not a word:
+    Notice <span class="mono">" there"</span>: second after the first pass, first after the
+    second. The model leaned towards it one token early. The run's sampler is the simplest
+    there is: take the highest score (the library calls it "greedy").
+  </p>
+  <p>
+    Then the vocabulary turns the id into its piece of text, and the program prints it. That is
+    how the line at the top of this page was written, one piece at a time. A token is not a word:
     <span class="mono">girl</span> came out as three, <span class="mono">" g"</span>, <span class="mono">"ir"</span>,
     <span class="mono">"l"</span>, because this model's vocabulary has only 512 entries.
   </p>
@@ -1301,7 +1400,7 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   <p>
     A sampler is a chain of links, and each link does one thing to the list of candidates: drop
     all but the best 40, divide the scores by a temperature, forbid what a grammar does not
-    allow, draw one at random. The run's chain has a single link. The library offers
+    allow, draw one at random. The run's chain has a single link, greedy. The library offers
     {SAMPLERS.length}, and a program can write its own, because a link is nothing but a small table of
     functions: apply yourself to these candidates, take note that this token was chosen, reset.
   </p>
@@ -1320,6 +1419,11 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     programming language, stored as one of the settings of the file, and the helper library
     (level 8) has an interpreter for it.
   </p>
+
+  <ClipSlot
+    slug="chat-template"
+    caption="Clip 7.1. A conversation becomes one text: the messages go through the template stored in the model file, the markers it adds are single tokens, and one of them ends the turn. The template and the ids are those of a real chat model."
+  />
 
   <InLlamaCpp id="source-7" tag="in the source" title="the calls of sampling and of the vocabulary, the links, the kinds of tokeniser">
     <ul>
@@ -1368,8 +1472,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> The pass ends at a row of scores; a sampler, outside the model, turns it into one id;
-    the vocabulary turns the id into text. <strong>Next:</strong> what real programs add around this loop.
+    <strong>What to keep.</strong> You can now say who decides each token: not the model, which only scores. A sampler
+    outside it picks one id, and the vocabulary turns the id into text. <strong>Next:</strong> what real programs add
+    around this loop.
   </p>
 
   <!-- ====================================================================== -->
@@ -1384,7 +1489,8 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   <p>
     The example of this page parses three options by hand and prints raw tokens. A program
     people use needs much more around the same nine calls, and nearly all of it is in one
-    place, <code>common/</code>: {n(PARTS.find((p) => p.id === 'common')!.lines)} lines.
+    place, <code>common/</code>: {n(PARTS.find((p) => p.id === 'common')!.lines)} lines. Here is
+    what it adds, sorted by when it is used:
   </p>
   <figure class="fig">
     <div class="three">
@@ -1403,13 +1509,18 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     </div>
     <figcaption class="mono">What common/ adds, by when it is used. It is linked into every program except the smallest examples.</figcaption>
   </figure>
+  <p>
+    None of it computes. It decides what to ask the library and what to make of the answer, and
+    the middle card is the chat format of level 7: a conversation becomes one text here, in the
+    helper library, not in libllama.
+  </p>
 
   <h3 id="server">The server</h3>
   <p>
     The largest program is <span class="mono">llama-server</span>. It is the loop of level 1 with two
     changes: the requests come from the network, and several are answered at once. Its design
-    follows from one fact of level 2: a context is changed by every pass. The server therefore
-    gives its context to a single thread.
+    follows from one fact of level 2: a context is changed by every pass. So the server gives
+    its context to one thread, and to no other:
   </p>
   <figure class="fig">
     <div class="server mono">
@@ -1450,10 +1561,16 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   <p>
     The chat program of the terminal, <span class="mono">llama-cli</span>, is built on this: it starts the
     server inside its own process and sends it requests, like a browser would. The web page the
-    server shows is a separate project in <code>ui/</code>, compiled into the server as data.
+    server shows is a separate project in <code>ui/</code>; the server carries it as data, built
+    from <code>ui/</code> on request and by default downloaded already built.
     And when the server is started without a model, it becomes a router: it starts one more
     server per model, each a process of its own, and passes requests on.
   </p>
+
+  <ClipSlot
+    slug="server-request"
+    caption="Clip 8.1. One request to the server, recorded: the JSON, the template, a slot, the prompt pass, the pieces streamed back. Then a second request with the same start, and how much of it came from the cache, as the server itself reports."
+  />
 
   <h3 id="tools">The other programs</h3>
   <p>
@@ -1518,8 +1635,9 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> The programs differ in where requests come from and how many run at once; under all
-    of them is the same loop on the same nine calls. <strong>Next:</strong> the other edge of the library, where it hands over.
+    <strong>What to keep.</strong> You can now place any program of the repository: they differ in where requests come
+    from and how many run at once, and under all of them is the same loop on the same nine calls. <strong>Next:</strong>
+    the other edge of the library, where it hands over.
   </p>
 
   <!-- ====================================================================== -->
@@ -1534,8 +1652,8 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   <p>
     At four moments on this page the work left libllama: when the file was parsed, when buffers
     were made for the weights and for the cache, when the graph was placed on a device, and
-    when it was computed. To see the whole of the border, every call from the library's source
-    into ggml was counted and sorted by what it is for.
+    when it was computed. To see the whole border at once, I counted every call from the
+    library's source into ggml and sorted them by what they are for:
   </p>
   <figure class="fig">
     <div class="bars mono wide-name">
@@ -1559,7 +1677,7 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     graph. That is the builders of level 6. The rest is small in the count and large in
     consequence: a few dozen places decide where every byte lives and which device runs what.
   </p>
-  <p>So libllama needs six things from below, and each is a question this page left open.</p>
+  <p>So libllama needs six things from below, and each is a question this page left open:</p>
   <figure class="fig">
     <div class="asks">
       <div class="card blue"><p class="card-title">a file reader</p><p>Level 3 used it. How is the format parsed, and what is a tensor before it has bytes?</p></div>
@@ -1580,6 +1698,16 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     <a href="/explainer/llama-cpp/atlas/">the atlas</a> is the map of level 0 with every box opened,
     down to files and functions, to be explored rather than read.
   </p>
+  <p>
+    You can now follow the line at the top of this page from the command to its last token:
+    which object each call made or changed, why the
+    loop never waits for memory, and where in the repository each step lives. That is the same
+    path for any model the library runs; what changes is the class of level 6, the kind of
+    memory of level 4, and the backend of part 2.
+  </p>
+  <p>
+    And if something here disagrees with the source, the source wins. I'd like to hear about it.
+  </p>
 
   <Callout title="How this page was made" variant="amber">
     <p>
@@ -1587,6 +1715,21 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
       in the closed sections are kept in one table and checked against that source by a script: each must name the
       function on the line it gives. The run was made with a build of the same commit, on the processor only. The model
       is <span class="mono">stories260K.gguf</span> from the collection of test models of the llama.cpp project.
+    </p>
+    <p>
+      Three small programs from the explainers repository, built against the same commit, printed the rest: the trace
+      of the run (<span class="mono">probes/run_trace.cpp</span>), the layout of the two model files
+      (<span class="mono">probes/gguf_layout.py</span>, which uses nothing but the format's description) and the
+      refusals of level 5 (<span class="mono">probes/batch_fit.cpp</span>). The line counts were made on the source
+      tree of the same commit.
+    </p>
+    <p>
+      The text was checked again against master of 3 December 2026 (<span class="mono">869790b69</span>, 312 commits
+      later). Every name it uses still exists and every mechanism it describes still holds; the counts have grown a
+      little (more architectures, one more backend, a few thousand more lines), and the closed section of level 0 says
+      by how much. Four statements were wrong already at the pinned commit and have been corrected: which tools are
+      subcommands, whether the processor backend is always built, which graphs a context measures, and how the web
+      page gets into the server.
     </p>
   </Callout>
 </ProseLayout>
@@ -1626,6 +1769,13 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   .src,
   .llama {
     color: var(--amber);
+  }
+
+  .run-out {
+    padding: var(--space-2) var(--space-3);
+    border-left: 2px solid var(--amber);
+    background: var(--bg-1);
+    font-size: var(--text-sm) !important;
   }
 
   .to-atlas {
