@@ -53,11 +53,15 @@ const EXAMPLES: { href: string; ask: string; does: string }[] = [
   <p>
     <a href={WRITEUP}>Inside llama.cpp</a> follows one path through the program, and
     <a href="/explainer/llama-cpp/ggml/">Inside ggml</a> goes down through the library under it.
-    This page is the rest. It holds {n(c.files)} source files of llama.cpp, the {n(c.symbols)} functions, types
-    and global variables they define, and the {n(c.edges)} places where one of those uses another,
-    as a map. A map of that size cannot be looked at. It can be explored: select a part, and the
-    panel beside the map says what that part is for, how it is organised, where to start reading
-    it and what leans on it. Then select the next one.
+    Sooner or later you will have a question neither of them answers: where is this done, what
+    calls that, why does this file exist at all? This page is for those questions. It holds
+    {n(c.files)} source files of llama.cpp, the {n(c.symbols)} functions, types and global variables
+    they define, and the {n(c.edges)} places where one of those uses another, as a map.
+  </p>
+  <p>
+    A map of that size cannot be looked at, so don't try. Explore it instead: select a part, and
+    the panel beside the map says what that part is for, how it is organised, where to start
+    reading it and what leans on it. Then select the next one.
   </p>
   <p>
     Two kinds of things are on this page, and they are kept apart. What is <strong>drawn</strong> was
@@ -65,11 +69,15 @@ const EXAMPLES: { href: string; ask: string; does: string }[] = [
     and every line is a reference it resolved, at commit <span class="mono">{COMMIT}</span> ({COMMIT_DATE}),
     the one the writeup uses. What is <strong>written</strong> was written from the source, for the project,
     its {c.packages} packages and each of its {n(written.counts.modules)} modules, and every statement
-    carries the lines it rests on, one click away.
+    carries the lines it rests on, one click away. Trust the first as you would a compiler's
+    output; read the second together with its lines when it matters.
   </p>
 
   <h2 id="ask">Six questions to start with</h2>
-  <p>Each of these opens the atlas below at an answer.</p>
+  <p>
+    The fastest way in is a question. Pick one: each opens the atlas below at its answer, and
+    from there every name you see can be clicked.
+  </p>
   <div class="asks">
     {
       EXAMPLES.map((e) => (
@@ -81,13 +89,18 @@ const EXAMPLES: { href: string; ask: string; does: string }[] = [
     }
   </div>
 
+  <p>
+    Here it is. It opens on the overview, with the project itself selected; if a view is
+    unclear, the section right after the atlas explains each one.
+  </p>
+
   <Atlas revision={views.revision} repository={views.repositoryId} />
 
   <h2 id="read">How to read it</h2>
   <p>
     The atlas has two halves. On the left, a view of the graph, chosen with the row of buttons at
-    the top. On the right, the explanation of whatever is selected. It opens on the overview, with
-    the project itself selected.
+    the top. On the right, the explanation of whatever is selected. What each part shows, and the
+    kind of question it answers:
   </p>
   <div class="ways">
     <div class="card">
@@ -154,7 +167,9 @@ const EXAMPLES: { href: string; ask: string; does: string }[] = [
 
   <h2 id="shows">What it shows about llama.cpp</h2>
   <p>
-    The packages view gives the layering of level 0 of the writeup, this time measured:
+    A map is only worth drawing if it says something a hand-made diagram does not. This one
+    says two things. The packages view gives the layering of level 0 of the writeup, this time
+    measured:
     {packages.filter((p) => p.level === 0).map((p) => p.label).join(' and ')} at the bottom, the library above them,
     the helper libraries above it, the programs on top. It also shows what a drawing by hand
     leaves out. Inside the library the layering stops: {core.size} of its modules, the context,
@@ -166,7 +181,13 @@ const EXAMPLES: { href: string; ask: string; does: string }[] = [
     Of the {c.packages} packages, {drawn} are small and layered enough to be drawn as boxes. The other
     {views.refused.length} are refused, each with the reason, and open as a matrix instead: a
     drawing of the {n(archModules)} architecture files would be a picture of nothing.
-    The modules most others depend on are {hubs.slice(0, 5).map((h) => h.label).join(', ')}.
+    The modules most others depend on are {hubs.slice(0, 5).map((h) => h.label).join(', ')}:
+    if you read only five modules of llama.cpp, those are the ones the rest of the code leans on.
+  </p>
+  <p>
+    You can now take any question about the source of llama.cpp to the atlas: name the thing,
+    focus it, walk to its neighbours, and read each statement with its lines. When a statement and
+    its lines disagree, the lines win, and I would like to hear about it.
   </p>
 
   <InLlamaCpp id="made" tag="how it was made" title="what was measured, with what, and what is not in it">
@@ -206,6 +227,12 @@ const EXAMPLES: { href: string; ask: string; does: string }[] = [
       <li>
         <strong>Changes</strong> are the commits that touched a file in the year before the commit, from the
         repository's own history.
+      </li>
+      <li>
+        <strong>One commit, on purpose.</strong> The atlas is a map of {COMMIT}, the commit the writeup and Inside
+        ggml cite. Master has moved on: on 3 December 2026 it was 312 commits ahead, and the atlas has not been
+        rebuilt for it. Line numbers in the explanations are those of {COMMIT}, which is also the commit the
+        GitHub links open.
       </li>
       <li>
         <strong>The explanations were written by a language model, and checked by a script.</strong> For each
