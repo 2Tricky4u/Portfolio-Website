@@ -381,11 +381,10 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     size you can see and once at a size you would actually run.
   </p>
   <p>
-    The page goes from the top down. Level 0 gives the whole path, from text to the next token,
-    in one picture. Levels 1 to 6 open its boxes one at a time, in the order the data meets
-    them. Levels 7 to 9 are about running that same path well: several texts at once, other
-    ways of wiring the boxes, fewer bits per weight. Level 10 puts everything back on one map.
-    Each level starts by saying where it sits on the path, what comes in and what goes out.
+    We go from the top down: the whole path first, then its boxes one at a time in the order the
+    data meets them (levels 1 to 6), then how the same path is run well (7 to 9), and finally
+    everything back on one map (10). Each level starts by saying where it sits, what comes in and
+    what goes out.
   </p>
   <p>
     How one real program does each thing, llama.cpp, is kept in sections marked
@@ -417,8 +416,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     <a href="#position">position</a>
     <a class="impl" href="#llamacpp-1">in llama.cpp</a>
     <a class="lvl" href="#level-2">2 · The block</a>
-    <a href="#one-token">one token</a>
     <a href="#rmsnorm">RMSNorm</a>
+    <a href="#one-token">one token</a>
+    <a href="#norm-why">what the norm is for</a>
     <a href="#variants">variations</a>
     <a class="impl" href="#llamacpp-2">in llama.cpp</a>
     <a class="lvl" href="#level-3">3 · Attention</a>
@@ -513,10 +513,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
 
   <h3 id="why">Why start here</h3>
   <p>
-    Everything a transformer does serves one output: a list of scores, one per word in its
-    vocabulary, for the token that should come next. Those scores are called
-    <strong>logits</strong>. Generating text is not a second mechanism on top of that. It is the
-    same function, called again with the chosen token added to the end of the input.
+    Give a model <code>the cat sat</code> and it answers <code>on</code>. Everything a transformer
+    does in between serves one output: a list of scores, one per word in its vocabulary, for the
+    token that should come next. Those scores are called <strong>logits</strong>. Writing more
+    text is not a second mechanism on top of that. It is the same function, called again with the
+    chosen token added to the end of the input.
   </p>
   <p>
     Two facts are worth carrying through everything that follows. First, the first call
@@ -617,10 +618,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </figure>
 
   <p>
-    The clip runs that loop twice on Pico. The first call turns <code>the cat sat</code> into
-    <code>on</code> with probability 0.345; the second, fed only the new token, produces
-    <code>.</code> with probability 0.309. Watch where the logits come from: only the last
-    column of numbers is used, and the probabilities appear one step later, in the sampler.
+    Here is that loop run twice on Pico. Watch where the logits come from:
   </p>
 
   <ExplainerVideo
@@ -630,6 +628,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 1. White numbers are Pico's own, or follow from them. Grey numbers inside the block are illustrative: the source prints only part of Pico's weights."
   />
+
+  <p>
+    The first call turned <code>the cat sat</code> into <code>on</code>, with probability 0.345.
+    The second, fed only the new token, produced <code>.</code> with 0.309. Only the last column
+    of numbers became logits, and the probabilities appeared one step later, in the sampler.
+  </p>
 
   <Callout title="The only memory" variant="teal">
     <p>
@@ -668,11 +672,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </div>
 
   <p>
-    The next clip walks through one full pass of Pico, twenty operations, and draws every tensor
-    to scale. The stream on the left never changes size. Inside attention it is split into
-    heads and turned into score tables; inside the feed-forward part it is widened to 12 rows
-    and brought back to 8. The card on the right gives the same shape for Llama-3-8B at each
-    step.
+    Here is one full pass of Pico, twenty operations, with every tensor drawn to scale and, on
+    the right, the same shape for Llama-3-8B at each step:
   </p>
 
   <ExplainerVideo
@@ -682,6 +683,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 2. Twenty steps of one forward pass. Weight matrices are drawn to scale, one dot per weight; the memory chip is the cache that the next section is about."
   />
+
+  <p>
+    Notice that the stream on the left never changes size. Inside attention it is split into
+    heads and turned into tables of scores; inside the feed-forward part it is widened to 12 rows
+    and brought back to 8; and every time, what comes out is 8 numbers per token again.
+  </p>
 
   <h3 id="prefill">Prefill once, then decode</h3>
   <p>
@@ -726,8 +733,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     What is reused are the <strong>keys and values</strong> each token produced inside attention: two short lists of numbers that every token leaves for later tokens to consult (level 3). Here it only matters that they are kept.
     They depend only on that token and the ones before it, so once computed they never change.
-    The clip shows the cache filling, the attention weights of both calls with Pico's real
-    numbers, and then counts the work with and without a cache.
+    Here is the cache filling, with the attention weights of both calls in Pico's real numbers:
   </p>
 
   <ExplainerVideo
@@ -737,6 +743,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 3. Attention weights and cache sizes are Pico's and Llama-3-8B's. The work count runs five calls; the source computes the first two."
   />
+
+  <p>
+    The count at the end is the point. Without a cache, every call pushes all the earlier tokens
+    through the model again; with it, each call after the first pushes through one.
+  </p>
 
   <Callout title="Where the time goes" variant="amber">
     <p>
@@ -825,7 +836,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </figure>
 
   <p>
-    The clip builds the decoder-only stack piece by piece, then changes it in two places to get
+    The next clip builds the decoder-only stack piece by piece, changes it in two places to get
     an encoder, then puts one of each side by side and bridges them. The small 3 × 3 icon is the
     mask: a row is the token asking, a column is the token being read.
   </p>
@@ -846,8 +857,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
 
   <InLlamaCpp title="the three families: which call, which switch, how many architectures">
     <p>
-      llama.cpp lists 180 architectures at the time of writing (150 when the source page was
-      written), with 187 graph files under <code>src/models/</code>. Its names for the examples
+      llama.cpp lists 185 architectures on master of 3 December 2026 (180 at the commit this page
+      cites, 150 when the source page was written), with 192 graph files under <code>src/models/</code>. Its names for the examples
       above are the entries of <code>enum llm_arch</code>.
     </p>
     <div class="table-wrap">
@@ -941,7 +952,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     The last row of that table is the first thing worth checking by hand, because a model's size is nothing
     more than a sum of matrix sizes. Inside one block, attention holds four matrices (queries,
     keys, values, output) and the feed-forward part holds three (in Pico and the Llama family; older models such as GPT-2 have two). Around the blocks sit two
-    matrices as tall as the vocabulary: the embedding table and the output head.
+    matrices as tall as the vocabulary: the embedding table and the output head. Before the
+    sums, a guess: which part holds most of the weights, attention or the feed-forward part?
   </p>
   <p>
     With <code>d</code> for the head size: the query matrix <code>W_q</code> is
@@ -980,11 +992,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </p>
 
   <p class="carry">
-    <strong>What to keep.</strong> A language model is one function, from a text to one score
-    per vocabulary entry, called in a loop. Inside, the data has one shape, a vector per token,
-    and every block reads it and adds to it. The first call takes the whole prompt; each later
-    call takes one token and reuses a cache. <strong>Next:</strong> the first two boxes of the
-    path, where text becomes ids and ids become those vectors.
+    <strong>What to keep.</strong> You can now describe any language model the same way: one
+    function, from a text to one score per vocabulary entry, called in a loop. Inside, the data
+    has one shape, a vector per token, and every block reads it and adds to it. The first call
+    takes the whole prompt; each later call takes one token and reuses a cache.
+    <strong>Next:</strong> the first two boxes of the path, where text becomes ids and ids become
+    those vectors.
   </p>
 
   <InLlamaCpp id="llamacpp-0" title="the loop in a dozen lines of code, a real run, and where each part lives">
@@ -1092,7 +1105,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </div>
   <p class="note mono">
     Names and line numbers on this page are from llama.cpp master at 94f3af3d0 (22 Nov 2026).
-    Older code spells the call
+    They were checked again against master of 3 December 2026 (869790b69): the names hold, the
+    line numbers have moved in several files, and where the code itself changed, a note in that
+    level says so. Older code spells the call
     llama_decode / llama_encode with llama_batch_get_one; those are now marked deprecated.
   </p>
   </InLlamaCpp>
@@ -1112,11 +1127,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </Thread>
 
   <p>
-    A model computes on numbers, not letters. One number per character would work, but it makes every text very long; one per word would need a list without end. A <strong>tokeniser</strong> settles this by cutting text into pieces
-    from a fixed list of tens or hundreds of thousands of entries: frequent words stay whole, rare words
-    are spelled out in fragments. With pieces that go down to single bytes, any text can be written that way, and the list stays a fixed size. An <strong>embedding table</strong> then turns each id into a learned vector. That
-    vector, not the id, is what the blocks transform. Ids only come back at the very end, as
-    positions in the logits.
+    A model computes on numbers, not letters, so <code>the cat sat</code> has to become numbers
+    before anything else can happen. One number per character would work, but it makes every
+    text very long; one per word would need a list without end. The answer in use sits in
+    between. A <strong>tokeniser</strong> cuts text into pieces from a fixed list of tens or
+    hundreds of thousands of entries: frequent words stay whole, rare words are spelled out in
+    fragments. Here are two real ones at work:
   </p>
 
   <ExplainerVideo
@@ -1127,11 +1143,19 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 1.1. Pieces and ids are real: LFM2-350M (65 536 entries) and Gemma-3-270m (262 144 entries), from llama.cpp's own tokeniser. A faint dot stands for a space."
   />
 
+  <p>
+    The same text, two lists, two cuts. With pieces that go down to single bytes, any text can be
+    written this way and the list stays a fixed size. Then an <strong>embedding table</strong>
+    turns each id into a learned vector. That vector, not the id, is what the blocks transform;
+    ids only come back at the very end, as positions in the logits.
+  </p>
+
   <h3 id="merging">Tokenisation by merging</h3>
   <p>
     The most common scheme, byte-pair encoding, does not look words up in a dictionary. It
     starts from single characters, which are in the vocabulary, and applies a ranked list of <strong>merges</strong>. The list is made once, from a large body of text: count every pair of neighbours, glue the most frequent pair into a new piece, count again, and stop when the vocabulary has the wanted size. At each step it merges
     the highest-ranked adjacent pair that is present, and stops when no listed pair is left.
+    Here it is on the word <code>lower</code>, with a list of three merges:
   </p>
 
   <figure class="fig">
@@ -1168,6 +1192,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
 
   <p>
     Encoding applies merges; decoding is simply gluing the pieces back together. A byte is the unit text is stored in: a plain letter is one byte, an accented letter or an emoji is several. When every single byte is in the vocabulary, as in the byte-level tokenisers below, no text is impossible to encode. Unusual text is only expensive, because it falls apart into many small pieces. A tokeniser without that fallback replaces what it does not know by a special "unknown" token.
+    The same rule, first on the teaching list and then on a real one:
   </p>
 
   <ExplainerVideo
@@ -1179,8 +1204,13 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   />
 
   <p>
-    Four tokeniser families cover nearly every model in use. They differ in how they choose
-    the pieces, not in what comes out: a list of ids.
+    On a real list the ranks run into the tens of thousands, and the rule does not change: the
+    best-ranked pair present, glued, again and again.
+  </p>
+
+  <p>
+    Merging is not the only way to cut. Four tokeniser families cover nearly every model in use,
+    and they differ in how they choose the pieces, not in what comes out: a list of ids.
   </p>
 
   <div class="table-wrap">
@@ -1213,6 +1243,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     <code>&lt;/s&gt;</code>) stops generation, and chat formats add their own markers. They count: Gemma-3 reads the
     three-word prompt <code>the cat sat</code> as <code>&lt;bos&gt;the cat sat</code>, 4 tokens,
     and LLaMA-3 puts its start token, id 128000, in front of the three ids of the words. Limits and prices are counted in tokens, not in words.
+    Here are real cuts by each family, special tokens included:
   </p>
 
   <ExplainerVideo
@@ -1222,6 +1253,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 1.3. Real cuts and ids from the vocabulary files that ship with llama.cpp. BERT's pieces are shown as llama.cpp stores them; the Unigram model is nomic-bert-moe."
   />
+
+  <p>
+    The same words get different ids, and sometimes a different number of pieces, from one family
+    to the next. A count of tokens only means something for one model.
+  </p>
 
   <h3 id="vocab">Pico's vocabulary</h3>
   <p>
@@ -1353,6 +1389,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     and stand up as the three columns of the stream.
   </p>
 
+  <p>Here is the lookup on Pico's whole table:</p>
+
   <ExplainerVideo
     slug="embed-lookup"
     width={1920}
@@ -1361,10 +1399,16 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 1.4. The rows for the, cat, sat and on are Pico's own. The other six rows are illustrative and drawn grey: the source prints only four."
   />
 
+  <p>
+    Picking rows is all it is: no multiplication, and the row for <code>on</code> waits in the
+    table until the second call needs it.
+  </p>
+
   <h3 id="position">Where position goes</h3>
   <p>
-    The lookup above says which word each token is, and nothing about where it stands. The
-    sentence order has to enter somewhere, and models differ on where.
+    The lookup above says which word each token is, and nothing about where it stands: swap
+    <code>cat</code> and <code>sat</code> and each still gets exactly the vector it had before.
+    The sentence order has to enter somewhere, and models differ on where:
   </p>
 
   <div class="two notes">
@@ -1408,6 +1452,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     each column turns to that position's angle, and no shape changes.
   </p>
 
+  <p>The two main answers, side by side:</p>
+
   <ExplainerVideo
     slug="position-where"
     width={1920}
@@ -1416,9 +1462,13 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 1.5. The rotations are Pico's own numbers. The position table on the right is an illustration: Pico is rotary and has none."
   />
 
+  <p>
+    One turns, the other adds. Either way the stream keeps its shape, <code>[8, 3]</code>.
+  </p>
+
   <p class="carry">
-    <strong>What to keep.</strong> Text is cut into pieces from a fixed list, each piece is an
-    id, each id picks a row of a table. From here on the model holds one vector per token,
+    <strong>What to keep.</strong> You can now follow a text into the model: it is cut into
+    pieces from a fixed list, each piece is an id, each id picks a row of a table. From here on the model holds one vector per token,
     <code>[8, 3]</code> for Pico, and that shape is the stream of level 0. The vectors say
     which pieces were read, not yet where they stand: with rotary position, order enters
     inside attention. <strong>Next:</strong> the block, the box that is repeated, and what it
@@ -1516,11 +1566,13 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </Thread>
 
   <p>
-    Think of the hidden state as a <strong>residual stream</strong>: one vector per token that
-    flows straight through the whole network. A block does not replace it. It reads it,
-    computes a correction, and adds the correction back. Each block has two readers.
+    Level 0 said every block reads the data and adds to it. Let's make that exact. The hidden
+    state is one vector per token, and it flows straight through the whole network: a block
+    never replaces it. It reads it, computes a correction, and adds the correction back. That is
+    why it is called the <strong>residual stream</strong>. Each block has two readers.
     <strong>Attention</strong> mixes information across tokens; the
-    <strong>feed-forward network</strong> transforms each token on its own.
+    <strong>feed-forward network</strong> transforms each token on its own. Two sketches of what
+    the adding and the norm buy:
   </p>
   <figure class="fig">
     <div class="two bk-stream">
@@ -1557,6 +1609,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     during training both have an untouched path from the
     first block to the last. That is what lets models stack 32, 80 or 100 blocks.
     <strong>Pre-normalisation</strong> rescales each reader's input to a standard size, so the corrections stay comparable however large the stream has grown. If the norm sat after the addition instead, it would rescale the stream itself in every block, and nothing would pass through untouched.
+    Here is one block, built and then folded into the glyph the later clips use for it:
   </p>
 
   <ExplainerVideo
@@ -1566,6 +1619,77 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 2.1. The dashed frame is one block; it folds into the small glyph used for the 32 blocks of Llama-3-8B. The squares carry no numbers here."
   />
+
+  <p>
+    From here on, that small glyph stands for a whole block, and 32 of them stacked are
+    Llama-3-8B.
+  </p>
+
+  <h3 id="rmsnorm">RMSNorm, with the numbers</h3>
+  <p>
+    Both readers start with a norm, so let's do that one first, with the numbers. Normalising
+    does not squeeze values between 0 and 1. It rescales the whole vector so that the
+    <em>mean of its squares</em> is 1, and then multiplies each coordinate by a learned gain.
+  </p>
+
+  <p class="formula mono">x̂ᵢ = xᵢ / √( (1/n) · Σⱼ xⱼ² + ε ) · gᵢ</p>
+
+  <figure class="fig">
+    <div class="loop steps4">
+      <div class="stage"><span class="s-label">square and sum</span><span class="s-sub">the eight squares of x add up to 2.53</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage"><span class="s-label">mean</span><span class="s-sub">2.53 / 8 = 0.316</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage"><span class="s-label">1 / √</span><span class="s-sub">1 / √0.316 = 1.778</span></div>
+      <span class="s-arrow" aria-hidden="true">→</span>
+      <div class="stage blue"><span class="s-label">scale, then gain</span><span class="s-sub">0.8 × 1.778 = 1.423 · gain 1.0 in Pico</span></div>
+    </div>
+    <figcaption class="mono">RMSNorm of the vector for sat, one step at a time.</figcaption>
+  </figure>
+
+  <p>
+    The gain vector <code>g</code> is the learned part, one number per feature; Pico sets all
+    of them to 1.0. The small constant ε (1e-5 or 1e-6) only prevents a division by zero on
+    an all-zero vector. <strong>LayerNorm</strong>, used by GPT-2 and BERT (T5 uses RMSNorm), does two more
+    things: it subtracts the mean first and adds a bias at the end,
+    <code>(x − μ)/σ · g + b</code>. RMSNorm drops the centring because it costs an extra pass,
+    and in its authors' experiments models trained as well without it.
+  </p>
+
+  <div class="table-wrap">
+    <table class="matrix mono norms">
+      <caption>RMSNorm of the three prompt tokens · Pico, attn_norm</caption>
+      <thead>
+        <tr><th>token</th><th>mean of squares</th><th>× factor</th><th colspan="8">x̂</th></tr>
+      </thead>
+      <tbody>
+        {
+          NORMS.map((row) => (
+            <tr class:list={{ follow: row.piece === 'sat' }}>
+              <th class="piece">{row.piece} ({row.pos})</th>
+              <td>{row.ms}</td>
+              <td>{row.scale}</td>
+              {row.v.map((x) => <td>{f3(x)}</td>)}
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <p>The arithmetic, square by square:</p>
+
+  <ExplainerVideo
+    slug="norm-rms"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2.2. Each square's side is its bar's length, so its area is the squared value. The LayerNorm result is computed from Pico's numbers for comparison; Pico itself uses RMSNorm."
+  />
+
+  <p>
+    The squares make the mean of the squares something you can see: their areas, averaged.
+  </p>
 
   <h3 id="one-token">One token through the block</h3>
   <p>
@@ -1625,71 +1749,17 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 2.3. The figure above, in motion: a copy leaves the stream, RMSNorm stretches it, the reader hands back a correction, and the correction lands on the stream. The second norm's numbers (0.445, 1.500) are computed from the printed vectors."
   />
 
-  <h3 id="rmsnorm">RMSNorm, with the numbers</h3>
   <p>
-    Normalising does not squeeze values between 0 and 1. It rescales the whole vector so that
-    the <em>mean of its squares</em> is 1, and then multiplies each coordinate by a learned
-    gain.
+    Twice a copy leaves, twice a correction comes back, and the only thing that ever touches the
+    stream itself is an addition.
   </p>
 
-  <p class="formula mono">x̂ᵢ = xᵢ / √( (1/n) · Σⱼ xⱼ² + ε ) · gᵢ</p>
-
-  <figure class="fig">
-    <div class="loop steps4">
-      <div class="stage"><span class="s-label">square and sum</span><span class="s-sub">the eight squares of x add up to 2.53</span></div>
-      <span class="s-arrow" aria-hidden="true">→</span>
-      <div class="stage"><span class="s-label">mean</span><span class="s-sub">2.53 / 8 = 0.316</span></div>
-      <span class="s-arrow" aria-hidden="true">→</span>
-      <div class="stage"><span class="s-label">1 / √</span><span class="s-sub">1 / √0.316 = 1.778</span></div>
-      <span class="s-arrow" aria-hidden="true">→</span>
-      <div class="stage blue"><span class="s-label">scale, then gain</span><span class="s-sub">0.8 × 1.778 = 1.423 · gain 1.0 in Pico</span></div>
-    </div>
-    <figcaption class="mono">RMSNorm of the vector for sat, one step at a time.</figcaption>
-  </figure>
-
+  <h3 id="norm-why">What the norm is for</h3>
   <p>
-    The gain vector <code>g</code> is the learned part, one number per feature; Pico sets all
-    of them to 1.0. The small constant ε (1e-5 or 1e-6) only prevents a division by zero on
-    an all-zero vector. <strong>LayerNorm</strong>, used by GPT-2 and BERT (T5 uses RMSNorm), does two more
-    things: it subtracts the mean first and adds a bias at the end,
-    <code>(x − μ)/σ · g + b</code>. RMSNorm drops the centring because it costs an extra pass,
-    and in its authors' experiments models trained as well without it.
+    Why bother? Because the stream does not stay the same size. Measured on a real model, it
+    grows from block to block by a factor of hundreds, while what each reader receives stays
+    near the same size:
   </p>
-
-  <div class="table-wrap">
-    <table class="matrix mono norms">
-      <caption>RMSNorm of the three prompt tokens · Pico, attn_norm</caption>
-      <thead>
-        <tr><th>token</th><th>mean of squares</th><th>× factor</th><th colspan="8">x̂</th></tr>
-      </thead>
-      <tbody>
-        {
-          NORMS.map((row) => (
-            <tr class:list={{ follow: row.piece === 'sat' }}>
-              <th class="piece">{row.piece} ({row.pos})</th>
-              <td>{row.ms}</td>
-              <td>{row.scale}</td>
-              {row.v.map((x) => <td>{f3(x)}</td>)}
-            </tr>
-          ))
-        }
-      </tbody>
-    </table>
-  </div>
-
-  <p>
-    The first clip does that arithmetic. The second shows what the norm is for, measured on a
-    real model: the stream grows from block to block, by a factor of hundreds, while what each reader receives stays near the same size. (The chart plots the mean of the squares, so a stream about 775 times larger shows as about 600 000 times higher.) Without the norm, every block would have to cope
-    with inputs of a different scale.
-  </p>
-
-  <ExplainerVideo
-    slug="norm-rms"
-    width={1920}
-    height={1080}
-    loop={true}
-    caption="Clip 2.2. Each square's side is its bar's length, so its area is the squared value. The LayerNorm result is computed from Pico's numbers for comparison; Pico itself uses RMSNorm."
-  />
 
   <ExplainerVideo
     slug="norm-where"
@@ -1699,10 +1769,16 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 2.4. The chart is a measurement: Gemma-3-270m, last token of 'the cat sat', read from llama.cpp's own graph tensors. The readers' inputs are taken after the learned gain, so they are near 1 rather than exactly 1 (attention's input is 362 and 86 in the first two blocks). Gemma-3 also normalises each reader's output. One prompt, one token."
   />
 
+  <p>
+    The chart plots the mean of the squares, so a stream about 775 times larger shows as about
+    600 000 times higher. Without the norm, every block would have to cope with inputs of a
+    different scale.
+  </p>
+
   <h3 id="variants">Variations on the block</h3>
   <p>
     Almost every model keeps the stream and the two readers. What varies is where the norms
-    sit and how the corrections are added.
+    sit and how the corrections are added:
   </p>
 
   <div class="table-wrap">
@@ -1743,6 +1819,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </table>
   </div>
 
+  <p>Each variant, as a change to the default wiring:</p>
+
   <ExplainerVideo
     slug="block-variants"
     width={1920}
@@ -1758,7 +1836,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </p>
 
   <p class="carry">
-    <strong>What to keep.</strong> A block never overwrites the stream. Twice, it takes a
+    <strong>What to keep.</strong> You can now draw any block from three questions, and one
+    rule holds for all of them: a block never overwrites the stream. Twice, it takes a
     normalised copy, lets a reader compute a correction from it, and adds the correction to
     the untouched stream. The shape going out is the shape that came in, which is why blocks
     stack. <strong>Next:</strong> the first reader, attention, the only place where one
@@ -1844,16 +1923,20 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </Thread>
 
   <p>
+    In Pico, when <code>sat</code> reads the three tokens of the prompt, one of its heads takes
+    76 % of what it gathers from <code>cat</code>, 18 % from itself and 6 % from
+    <code>the</code>. Why <code>cat</code>, and why those shares? This level computes the three
+    numbers, every step of the way.
+  </p>
+  <p>
     Attention is a learned lookup by content. Each token sends out three things: a
     <strong>query</strong> (what am I looking for), a <strong>key</strong> (what I contain, for
     matching) and a <strong>value</strong> (what I hand over if matched). A token's output is
     the average of all values, weighted by how well its query matches each key. The weights are
     made to sum to one by a softmax, and the causal mask restricts them to earlier positions.
-  </p>
-  <p>
-    In Pico, when <code>sat</code> reads the three tokens of the prompt, one of its heads takes
-    76 % of what it gathers from <code>cat</code>, 18 % from itself and 6 % from
-    <code>the</code>. Those three shares are what this level computes.
+    A search engine is a fair picture, up to a point: the query is what you type, the keys are
+    the titles, the values are the pages. The difference is that every page comes back, mixed
+    in by how well its title matched.
   </p>
   <p>
     What the correction is for: a token's vector starts as its row of the table, the same in
@@ -1880,9 +1963,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
 
   <h3 id="arrows">Reading the drawings · a list of numbers as an arrow</h3>
   <p>
-    The clips of this part draw queries and keys as arrows inside a circle. This section is not
-    in the reference page; it explains that drawing before it is used. The drawing is the
-    ordinary way to picture a list of <em>two</em> numbers, and Pico's heads are exactly 2
+    The clips of this part draw queries and keys as arrows inside a circle, so before they use
+    that drawing, here is what it is. It is the ordinary way to picture a list of <em>two</em>
+    numbers, and Pico's heads are exactly 2
     numbers wide (<code>n_embd_head = 2</code>). That is the only reason it is possible here.
     A real head is 64 or 128 numbers wide; what remains true there is in the second half.
   </p>
@@ -2032,7 +2115,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     The last column is the printed score of step 3. The two columns before it are the same
     number reached by the two routes; they differ from the printed score × √2 only in the
-    third decimal, because the arrows are printed to three decimals.
+    third decimal, because the arrows are printed to three decimals. Both routes, drawn:
   </p>
 
   <ExplainerVideo
@@ -2117,6 +2200,10 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     128-number head.
   </Callout>
 
+  <p>
+    Here is the crowding towards a right angle, on random lists of growing length:
+  </p>
+
   <ExplainerVideo
     slug="vec-dims"
     width={1920}
@@ -2125,6 +2212,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 3.0b. Random arrows in more dimensions: the angle between two random lists crowds towards 90° as they get longer, because their products cancel; their dot product still grows like √d, which is why the score is divided by √d. The ranges and typical sizes are the ones in the table above (10 000 random pairs per width); the ticks are a smaller sample. The last weights, with scores 11.3 times larger, are a what-if."
   />
 
+  <p>
+    The wider the list, the closer to a right angle two random arrows sit, while their raw dot
+    product keeps growing. Keep that in mind for the √d of step 3. With the drawing in hand, here
+    is the whole reader for <code>sat</code>, one step lit at a time:
+  </p>
+
   <ExplainerVideo
     slug="attn-lookup"
     width={1920}
@@ -2132,6 +2225,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 3.1. The whole attention reader for sat, from x̂ to a, with the step in progress lit. Keys and queries are drawn as arrows because Pico's heads are 2 numbers wide; a real head is far wider (128 numbers in Llama-3-8B). The arrows shown are already turned for position (step 2 below). Head 1's query and scores are derived from the printed numbers and drawn muted."
   />
+
+  <p>Four steps. The rest of this level takes them one at a time, with every number.</p>
 
   <h3 id="heads">Step 1 · Projections and heads</h3>
   <p>
@@ -2222,8 +2317,10 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </div>
 
   <p>
-    The cache stores <code>n_head_kv</code> heads (level 4). The number of dot products is unchanged, because every query head still does its own, only against shared rows; what shrinks is the cache that every step has to read, which is why writing gets faster:
-    <code>n_head / n_head_kv</code> query heads use each key head. After the split the query
+    The cache stores <code>n_head_kv</code> heads (level 4). The number of dot products does
+    not change, because every query head still does its own, only against shared rows. What
+    shrinks is the cache every step has to read, which is why writing gets faster. After the
+    split the query
     is <code>[d, n_head, n_tokens] = [2, 4, 3]</code>, the key and the value
     <code>[2, 2, 3]</code>. For Llama-3-8B a query row
     of 4096 is 32 heads of 128, and a key row of 1024 is 8 kv-heads of 128: groups of 4.
@@ -2236,6 +2333,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     side is untouched.
   </Callout>
 
+  <p>Step 1, opened up:</p>
+
   <ExplainerVideo
     slug="attn-heads"
     width={1920}
@@ -2243,6 +2342,10 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 3.2. Step 1 of the attention reader, opened up: x̂ times three matrices, the rows read in slices of 2, two query heads per key/value head. Grey cells and arrows are illustrative: the reference page prints only heads 0 and 1 of W_q and kv-head 0 of W_k and W_v. The arrows are not yet turned for position. Gemma-3-270m's 4 → 1 is read from its file; LLaMA-2 7B's 32 → 32 is its published configuration."
   />
+
+  <p>
+    Three products, then slices. A head is nothing more than a slice of those rows.
+  </p>
 
   <h3 id="rope">Step 2 · Rotary position</h3>
   <p>
@@ -2313,6 +2416,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </li>
   </ul>
 
+  <p>On Pico, one radian per position:</p>
+
   <ExplainerVideo
     slug="attn-rope"
     width={1920}
@@ -2320,6 +2425,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 3.3. Each token's q and k arrows are turned by its position, 1 radian per position in Pico; v is left alone. Two tokens that keep their distance keep their angle and their score (0.873); the scores at distance 2 and 3 are computed from the printed arrows, not printed by the reference page. The 64 hands at the end are the pairs of a head of 128 numbers with base 10000, llama.cpp's default; real files often store another base."
   />
+
+  <p>
+    Two tokens that keep their distance keep their angle, and so their score: that is the
+    relative-position property, seen.
+  </p>
 
   <h3 id="scores">Step 3 · Scores, mask, softmax</h3>
   <p>
@@ -2378,7 +2488,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     itself, so its output is exactly its own value row. Head 1 reads the same keys and values
     (kv-head 0) with its own queries and lands on a different pattern: for <code>sat</code> it
     puts 0.858 on <code>the</code>, 0.008 on <code>cat</code> and 0.134 on itself, and its
-    output is <code>[−1.277, 0.315]</code>. Same rows, a different question.
+    output is <code>[−1.277, 0.315]</code>. Same rows, a different question. Here are all three
+    tokens at once, as one grid in which each row reads the columns:
   </p>
 
   <ExplainerVideo
@@ -2422,7 +2533,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </p>
   <p>
     <code>W_o</code> is where each head's result is written back to the width of the stream: every output number is a sum of what all the heads contribute. The heads do not influence each other on the way. Putting the heads side by side is again only a regrouping: the same numbers are read
-    as <code>[n_embd, n_tokens]</code> once more, and then multiplied by <code>W_o</code>.
+    as <code>[n_embd, n_tokens]</code> once more, and then multiplied by <code>W_o</code>. Head
+    by head:
   </p>
 
   <ExplainerVideo
@@ -2432,6 +2544,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 3.5. Each head ends with a pair of numbers for sat; W_o gives every head two rows. A head's pair times its rows is its part of the output, 8 numbers wide, and the four parts add up to a, which lands on the stream as in clip 2.3. The weights of heads 2 and 3 in the opening panels are illustrative (grey): the reference page does not print them. Each head's part is computed for the clip from the printed pairs and W_o."
   />
+
+  <p>
+    Four parts of 8 numbers, one per head, added up: that sum is the correction <code>a</code>
+    of level 2.
+  </p>
 
   <h3 id="masks">The masks, and the knobs on the scores</h3>
   <p>
@@ -2482,6 +2599,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </table>
   </div>
 
+  <p>
+    The five shapes of the mask first, then the knobs, each shown where it sits and what it does
+    to <code>sat</code>'s row:
+  </p>
+
   <ExplainerVideo
     slug="attn-masks"
     width={1920}
@@ -2531,7 +2653,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     Two consequences matter for an implementation. Memory per head drops from quadratic to
     linear in the context. And the kernel needs K and V in their natural layout, not
     transposed, which is why a program may store V differently depending on whether flash
-    attention is on (llama.cpp does).
+    attention is on (llama.cpp does). The same walk, two keys at a time:
   </p>
 
   <ExplainerVideo
@@ -2542,8 +2664,14 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 3.7. The table above, in motion: the keys arrive two at a time, and only the largest score so far, a running sum and a running output are kept. When block 1 brings a larger score, the old sums shrink by 0.991, a change of under one percent that the numbers show better than the bars. The fourth key and value belong to the token on, from the decode step of level 4, which this page does not cover yet."
   />
 
+  <p>
+    When the second block brings a larger score, everything kept so far shrinks by 0.991, and the
+    end result is the full softmax's, to the last digit. The table of scores never existed.
+  </p>
+
   <p class="carry">
-    <strong>What to keep.</strong> Each token makes a query, a key and a value. Position is
+    <strong>What to keep.</strong> You can now work one head of attention by hand. Each token
+    makes a query, a key and a value. Position is
     turned into the queries and keys. A score is how well a query agrees with a key; the mask
     removes what must not be read; a softmax turns scores into shares; the output is the
     values mixed in those shares, then mixed across heads. What a token's keys and values are
@@ -2629,6 +2757,15 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </table>
   </div>
 
+    <p class="note mono">
+      Changed on master since 94f3af3d0: the matrix products are now made with <code>ggml_mul_mat_ext</code>,
+      which can carry a scale for FP8 and NVFP4 weights, and the <code>*_s</code> arguments such as
+      <code>wo_s</code> are gone from <code>build_attn</code> (commit a38695013); the operation in the graph
+      is still a matrix product. Sinks are now set with <code>ggml_flash_attn_ext_set_sinks</code>;
+      <code>ggml_flash_attn_ext_add_sinks</code> is deprecated (commit aa631e031). The clips show the cited
+      commit.
+    </p>
+
   <ExplainerVideo
     slug="attn-llamacpp"
     width={1920}
@@ -2661,7 +2798,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </Thread>
 
   <p>
-    Step 3 of attention needs the key and the value of every earlier token. Those two vectors
+    Level 0's second call pushed a single token through the model, and yet that token attended
+    to all four. Where did the other three come from? Step 3 of attention needs the key and the
+    value of every earlier token. Those two vectors
     depend only on that token's own state at that layer, never on a token that comes after it:
     the causal mask of level 3 sees to that. So once they are computed they never change, and
     they can be kept.
@@ -2675,7 +2814,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </p>
   <p>
     It is the difference between rereading a whole book before writing each new sentence, and
-    keeping the notes taken on the first read.
+    keeping the notes taken on the first read. Notes are only worth keeping if they stay true,
+    so here is the check:
   </p>
 
   <ExplainerVideo
@@ -2685,6 +2825,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 4.1. The keys and values are Pico's, for key/value head 0. Run again one step later, the rows of the, cat and sat come out the same, because the causal mask keeps them from reading on. The squares at the end are counted, not measured: one square is one token going through the layers at one step, for a text that grows by one token per step."
   />
+
+  <p>
+    Run again one step later, the rows of <code>the</code>, <code>cat</code> and
+    <code>sat</code> come out exactly the same: the mask kept them from ever reading
+    <code>on</code>. There is nothing to recompute.
+  </p>
 
   <h3 id="cache-rows">What is stored</h3>
   <p>
@@ -2710,7 +2856,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     Rows 0 to 2 were written while the prompt <code>the cat sat</code> was processed (the
     <strong>prefill</strong>) and are never recomputed: they are the rotated keys and the values
-    of level 3. Row 3 is written by the step that follows.
+    of level 3. Row 3 is written by the step that follows. The same cache, drawn:
   </p>
 
   <ExplainerVideo
@@ -2720,6 +2866,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 4.2. A key and a value are the same kind of data, a pair of numbers each; the clip draws the key as an arrow because it is matched by its direction, and the value as bars because it is mixed number by number. The key is turned for its position before it is stored, the value is not. All 32 numbers of the table are Pico's. In the last picture the 32 sheets and the 8 heads are exact, the ten row lines stand for 8 192 rows, and the 65 536 is counted, not measured."
   />
+
+  <p>
+    A key is drawn as an arrow because it is matched by its direction; a value as bars because
+    it is mixed number by number. The same kind of data, put to two uses.
+  </p>
 
   <h3 id="decode-step">One decode step, by hand</h3>
   <p>
@@ -2783,6 +2934,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </figcaption>
   </figure>
 
+  <p>The six steps, in motion:</p>
+
   <ExplainerVideo
     slug="kv-step"
     width={1920}
@@ -2791,6 +2944,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 4.3. The six steps above for head 0, with the source page's numbers. Two things are drawn specially: the query of on is only 0.062 long, so its dial is magnified 20 times, and the grey arrows show the query and the key before their turn, which the source page does not print (they are the printed ones turned back by 3 radians). The clip follows one head; the merge with the other heads is clip 3.5."
   />
 
+  <p>
+    Notice how short the query of <code>on</code> is: 0.062, against keys longer than 1. Short
+    query, small scores, and a softmax of small scores is nearly flat. That is why head 0's
+    four weights come out nearly equal.
+  </p>
+
   <h3 id="cache-size">Bytes per token, in one formula</h3>
   <p>
     A token adds one key row and one value row to every layer. Each row holds
@@ -2798,6 +2957,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </p>
   <p class="check mono">
     cache bytes = n_layer × 2 × n_head_kv × d × bytes per number × n_ctx
+  </p>
+  <p>
+    Read it factor by factor: <code>n_layer</code>, because every layer keeps its own; 2, for
+    keys and values; <code>n_head_kv × d</code>, the width of one row; bytes per number, 2 for
+    16-bit numbers; and <code>n_ctx</code>, one row per token. Before the table, a guess: how
+    much does a context of 128k tokens cost Llama-3-8B, compared with its weights?
   </p>
   <div class="table-wrap">
     <table class="matrix mono">
@@ -2818,6 +2983,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </p>
   <p>
     Programs differ in when they take this memory. Some reserve it in one piece at the start, for the full context that was asked for (llama.cpp does): a long context then costs its memory at once, whether or not the text ever gets that long. Others let it grow with the text. The formula gives the size in the first case and the upper limit in the second.
+    Each factor of the formula, as one dimension of the picture of clip 4.2:
   </p>
 
   <ExplainerVideo
@@ -2827,6 +2993,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 4.4. Each factor of the formula is one dimension of clip 4.2's picture. In the second half the squares are to scale by area. Both comparisons are at contexts the models were not trained for (Llama-2-7B was trained for 4 096 tokens, Llama-3-8B for 8 192); they show what the formula gives. The weights file is the Q4_K_M build of Llama-3-8B-Instruct, 4.92 GB on Hugging Face, which is 4.6 GiB."
   />
+
+  <p>
+    A context costs its cache whether it is used or not, at the size the formula gives, and
+    the formula scales with every factor at once.
+  </p>
 
   <h3 id="cache-shrink">Four ways to make it smaller</h3>
   <p>Three belong to the model, and are fixed when it is trained:</p>
@@ -2849,6 +3020,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     The fourth belongs to the program that runs the model, and is the only one you can choose
     yourself: a cheaper number type for the cache. Stored as 8-bit numbers instead of 16-bit
     ones (level 9), Llama-3-8B's 1 GiB comes down to 0.53 GiB. It is a little more than half because that format also keeps one scale for every block of 32 numbers.
+    The four ways, drawn:
   </p>
 
   <ExplainerVideo
@@ -2858,6 +3030,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 4.5. The four ways, each with the name of its technique. Way 1 draws the query heads to show why sharing shrinks the cache: queries are not stored. Its MQA picture on 32 query heads is a what-if; Gemma-3-270m is a real model built that way. Way 2's 40 960 is computed from DeepSeek-V3's published sizes. Ways 3 and 4 are measured: llama.cpp reported 144, 39 and 20.7 MiB for Gemma-3-270m at a context of 8 192. The worked example of way 4 applies q8_0's rule to Pico's own cached numbers."
   />
+
+  <p>
+    Three of the four are decided when the model is trained. The number type of the cache is
+    the one you can still change when you run it.
+  </p>
 
   <h3 id="cells">Positions versus slots</h3>
   <p>
@@ -2913,8 +3090,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     A program can keep one table of rows for all its texts, so that shared starts are stored
     once and a step masks the rows of other texts, or one table per text, so that nothing has
-    to be masked and nothing is shared. The clip shows the idea on Pico's own step, then both
-    layouts on a real cache, with its labels printed as the calls are made.
+    to be masked and nothing is shared. Here is the idea on Pico's own step, then both layouts on
+    a real cache, with its labels printed as the calls are made:
   </p>
 
   <ExplainerVideo
@@ -2930,9 +3107,10 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     llama.cpp calls a slot a <strong>cell</strong>. Beside the rows it keeps a table
     (<code>llama_kv_cells</code>) with one entry per cell: the position its row holds, and the
-    set of sequences (texts being continued) the row belongs to. In the default,
-    <strong>unified</strong> mode (<code>kv_unified = true</code>) there is one table for every
-    sequence. The table below is recorded from a run with two sequences. Sequence 0 is
+    set of sequences (texts being continued) the row belongs to. In <strong>unified</strong> mode
+    (<code>kv_unified = true</code>) there is one table for every sequence. It is not the
+    library's default, which is false, but llama-server turns it on when the number of slots is
+    left on auto, and the run below uses it. The table below is recorded from a run with two sequences. Sequence 0 is
     <code>the cat sat on</code>; it was copied to sequence 1, which then went on with a token
     of its own.
   </p>
@@ -3001,7 +3179,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
 
   <h4>One table per sequence</h4>
   <p>
-    The other mode is <strong>split</strong> (<code>kv_unified = false</code>). The cells are
+    The other mode is <strong>split</strong> (<code>kv_unified = false</code>, the library's
+    default). The cells are
     divided between the sequences: each sequence gets a table and rows of its own, called a
     <strong>stream</strong>. With a context of 512 and two sequences that is two streams of
     256 cells. Streams share nothing, so the same copy call now has to copy the rows
@@ -3033,7 +3212,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </InLlamaCpp>
 
   <p class="carry">
-    <strong>What to keep.</strong> A token's keys and values never change once computed, so
+    <strong>What to keep.</strong> You can now size a cache and say why it works. A token's keys and values never change once computed, so
     they are stored, and a later call computes one token and reads the store. The store costs
     <code>n_layer × 2 × n_head_kv × d</code> numbers per token: 128 KiB for Llama-3-8B, 1 GiB at
     a context of 8 192. A position is a label on a row,
@@ -3196,7 +3375,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     41.9 M numbers in its four attention matrices and 176.2 M in its three feed-forward
     matrices, so about four fifths of a block. The often-quoted "two thirds" is the same count
     for GPT-2's shape, where attention's four matrices are all <code>n_embd × n_embd</code> and
-    two feed-forward matrices are four times as wide: <code>8 / (4 + 8)</code>.
+    two feed-forward matrices are four times as wide: <code>8 / (4 + 8)</code>. Here is the part
+    as a small network, on Pico's numbers:
   </p>
 
   <ExplainerVideo
@@ -3206,6 +3386,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 5.1. A token is drawn as 8 circles, one per number, with Pico's values. The shares on sat's arrows are those of head 0 (level 3); the other three heads have their own. After attention the page follows only sat, so the circles of the and cat are grey rings from there on. The network is drawn with one step up; Pico's has two, the gate and the up matrix, which the next clip opens. In the second half each model is drawn at its own scale, a matrix as high as n_embd, and biases and norm gains are left out. GPT-2's numbers are computed from its published shape."
   />
+
+  <p>
+    Eight circles widen to twelve, bend, and come back as eight, added to the stream. Nothing
+    in it looks at another token.
+  </p>
 
   <h3 id="ffn-steps">Widen, gate, narrow</h3>
   <p>
@@ -3254,6 +3439,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </table>
   </div>
 
+  <p>The table, in motion:</p>
+
   <ExplainerVideo
     slug="ffn-steps"
     width={1920}
@@ -3261,6 +3448,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 5.2. The table above, in motion, as bars: the same height is the same size in every chart. The curve is SiLU itself, plotted, with the twelve numbers of g moving onto it; the outlined bars show g before the gate. Only units 2 and 1 carry their numbers on screen; all twelve are in the table. This gated form, SiLU on one list times the other, is called SwiGLU."
   />
+
+  <p>
+    Watch the twelve numbers of <code>g</code> land on the curve: the positive ones pass
+    almost unchanged, the negative ones are pressed towards zero, and that decides how much of
+    <code>u</code> gets through.
+  </p>
 
   <h3 id="ffn-unit">One hidden unit</h3>
   <p>
@@ -3330,6 +3523,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </figcaption>
   </figure>
 
+  <p>The same units, on the network of clip 5.1:</p>
+
   <ExplainerVideo
     slug="ffn-unit"
     width={1920}
@@ -3361,7 +3556,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     form with three matrices costs the same number of weights at two thirds of that width,
     <code>4 × 2/3 = 2.7</code>, which is Llama-2-7B's ratio (11 008 / 4 096). Later models
     moved off that rule: Llama-3-8B is at 3.5 (14 336 / 4 096). Pico's 12 is 1.5 times its 8.
-    At Llama-3-8B's size each of the three matrices is 4 096 × 14 336 = 58.7 M numbers.
+    At Llama-3-8B's size each of the three matrices is 4 096 × 14 336 = 58.7 M numbers. The
+    shapes of the gate, on Pico's twelve numbers:
   </p>
 
   <ExplainerVideo
@@ -3371,6 +3567,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 5.4. SiLU on Pico's twelve numbers is the model's real step; ReLU and GELU on the same numbers are what-ifs computed for the clip. In the grid of names, ReGLU is not in the table above: it is one of the forms llama.cpp lists. The width is counted on a toy network of 3 numbers, not on Pico: 12 plain units and 8 gated units both come to 72 weights. The last picture is one block as in level 2, without its two norms."
   />
+
+  <p>
+    Only SiLU is Pico's real step; ReLU and GELU are what-ifs on the same numbers. The curves
+    differ most just below zero, which is exactly where unit 1 sat.
+  </p>
 
   <h3 id="moe">Experts: many feed-forward parts, few per token</h3>
   <p>
@@ -3405,8 +3606,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     (+ FFN_shared(x̂₁) if the model has one)
   </p>
   <p>
-    Mixtral 8×7B has 8 experts and uses 2: 46.7 B weights, of which 12.9 B work on any one
-    token. DeepSeek-V3 has 256 experts and uses 8, plus 1 shared.
+    A quick question about the best-known one. Mixtral 8×7B has 8 experts and uses 2, and
+    8 × 7 is 56; so why does it have 46.7 B weights and not 56 B? Because only the feed-forward
+    part is copied eight times. Attention, the norms and the two vocabulary tables are one copy,
+    shared by all the experts. Of the 46.7 B, 12.9 B work on any one token. DeepSeek-V3 has 256
+    experts and uses 8, plus 1 shared. The router's steps, on the four made-up scores of the
+    table:
   </p>
 
   <ExplainerVideo
@@ -3421,7 +3626,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     Different tokens pick different experts. The name promises too much: which expert a token gets depends more on the kind of token (punctuation, names, indentation) than on the subject of the text. For a batch of tokens the expert matrices can
     therefore not be applied as one matrix product: each token has to be multiplied by its own
     few matrices, picked out of the stack by number. That operation, a matrix product with a
-    list of matrix numbers per token, is the one new piece of arithmetic experts need.
+    list of matrix numbers per token, is the one new piece of arithmetic experts need. Four
+    tokens, each sent to its own experts:
   </p>
 
   <ExplainerVideo
@@ -3431,6 +3637,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 5.6. Only sat's row of the grid comes from the table above; the choices of the, cat and on are an example, and their weights are shown as &quot;× w&quot; without numbers. The strips carry no values, only lengths: 8 cells for a token, 12 for the widened list. The line &quot;product( stack, matrix numbers, batch )&quot; is a description, not a function of any library."
   />
+
+  <p>
+    One stack of matrices, and each token takes its own two out of it. That is the whole
+    difference from a plain feed-forward part.
+  </p>
 
   <h3 id="moe-choices">Routing choices</h3>
   <p>
@@ -3458,6 +3669,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </li>
   </ul>
 
+  <p>Each choice, as a change to the router's steps:</p>
+
   <ExplainerVideo
     slug="moe-choices"
     width={1920}
@@ -3467,7 +3680,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   />
 
   <p class="carry">
-    <strong>What to keep.</strong> The feed-forward part widens one token's vector, lets one
+    <strong>What to keep.</strong> You can now follow one token through the feed-forward part by hand. It widens the token's vector, lets one
     widened copy switch the other on and off, and narrows the result back; each hidden unit
     pairs a pattern it looks for with something it adds to the stream. It holds most of a
     model's weights. With experts, a file holds many such parts and a token runs through a
@@ -3529,6 +3742,13 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </table>
   </div>
 
+    <p class="note mono">
+      Changed on master since 94f3af3d0 (commit a38695013): <code>build_ffn</code> lost its <code>up_s</code>,
+      <code>gate_s</code> and <code>down_s</code> arguments, and the experts' product is now
+      <code>ggml_mul_mat_id_ext</code>, which can carry a scale; the operation in the graph is still the
+      indirect matrix product. The clips show the cited commit.
+    </p>
+
   <ExplainerVideo
     slug="ffn-llamacpp"
     width={1920}
@@ -3561,7 +3781,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </Thread>
 
   <p>
-    The last block leaves one vector per token in the stream. The <strong>output head</strong>
+    After the last block, <code>sat</code>'s place in the stream holds 8 numbers. Which of the
+    ten tokens comes next, and how sure is the model? The last block leaves one vector per token
+    in the stream. The <strong>output head</strong>
     compares that vector with one learned vector per entry of the vocabulary. Each comparison
     is a dot product and gives one number, the token's <strong>score</strong> (the usual word
     is <em>logit</em>). A softmax turns the scores into probabilities. That is everything the
@@ -3617,6 +3839,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     ; p(on) = e^1.999 / Σ e^score = 7.38 / 21.4 = 0.345
   </p>
 
+  <p>The head, from the stream to the ten scores:</p>
+
   <ExplainerVideo
     slug="head-scores"
     width={1920}
@@ -3650,6 +3874,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </li>
   </ul>
 
+  <p>And the softmax itself, score by score:</p>
+
   <ExplainerVideo
     slug="head-softmax"
     width={1920}
@@ -3658,13 +3884,19 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 6.2. The values after the curve are computed here from the printed scores (e to each score) and add up to 21.39; each divided by 21.39 gives the printed probability. The row of ten segments is drawn to scale, so on's segment is 0.345 of its length. The case where every score is 1 lower is a what-if, computed. In the two grids, the six grey rows of the level 1 table are rows the reference does not print. Llama-3's W_out is drawn to its own proportions, 128 256 by 4 096."
   />
 
+  <p>
+    Ten heights, <code>e</code> to each score, add up to 21.39; each one divided by that sum
+    is a probability. That division is all a softmax is.
+  </p>
+
   <h3 id="temperature">Temperature</h3>
   <p>
     The first thing sampling can do is divide every score by one number, the
     <strong>temperature</strong> <code>T</code>, before the softmax:
     <code>p_i = e^(z_i / T) / Σ e^(z_j / T)</code>. Below 1 the distances between the scores
     grow and the largest probability grows with them; above 1 they shrink and the
-    distribution flattens.
+    distribution flattens. Before the table, a guess: what share does <code>on</code> get at
+    <code>T = 0.5</code>, compared with its 0.345?
   </p>
   <div class="table-wrap">
     <table class="matrix mono">
@@ -3681,7 +3913,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     Temperature changes the contrast, never the order: dividing by a positive number keeps
     the largest score the largest. As <code>T</code> goes to 0 all of the probability goes to
     <code>on</code>, which is <strong>greedy</strong> decoding; as it grows, every token tends
-    to <code>1 / n_vocab</code>, here 0.1.
+    to <code>1 / n_vocab</code>, here 0.1. At <code>T = 0.5</code>, <code>on</code> nearly
+    doubles its share. The same three temperatures, on a thermometer:
   </p>
 
   <ExplainerVideo
@@ -3736,6 +3969,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     instead of the least likely.
   </p>
 
+  <p>The three rules, on Pico's ten probabilities:</p>
+
   <ExplainerVideo
     slug="tail-cut"
     width={1920}
@@ -3743,6 +3978,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 6.4. The ten probabilities are drawn twice: as bars, and as one length of 1 000 pixels with a ruler from 0 to 1 (the printed ten add up to 0.999). The top-p values after rescaling, and everything on the sharper and the flatter list (the same scores at T = 0.5 and T = 2), are computed here. llama.cpp's cutting samplers only shorten the list of candidates; the probabilities are made to add up to 1 again by the sampler that draws, and the clip shows both together as rescaling. In llama.cpp's default order the three rules come before the temperature."
   />
+
+  <p>
+    Same distribution, three cuts: top-k keeps a fixed number of tokens, top-p a fixed share
+    of the probability, min-p everything above a bar set by the most likely one.
+  </p>
 
   <h3 id="penalties">Changing the scores first</h3>
   <p>
@@ -3772,6 +4012,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
       break it.
     </li>
   </ul>
+
+  <p>Each change, on Pico's scores:</p>
 
   <ExplainerVideo
     slug="score-edits"
@@ -3828,6 +4070,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </table>
   </div>
 
+  <p>llama.cpp's chain, with its default order and settings, on Pico's ten scores:</p>
+
   <ExplainerVideo
     slug="chain-draw"
     width={1920}
@@ -3851,6 +4095,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     draft changes the speed, not the result. The gain is that its
     weights were read once for several tokens. The draft can also come from a table of word
     sequences seen earlier in the same text, or from extra prediction heads inside the model.
+    A made-up run, drawn to show where the time goes:
   </p>
 
   <ExplainerVideo
@@ -3861,8 +4106,13 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 6.7. The two models, every token after the cat sat, and the lengths of the pieces of time (a draft pass drawn as a tenth of a large pass) are made up for this clip: Pico has no draft model. The rule is llama.cpp's: at each drafted position the large model's own sampler chain draws a token, the guesses are kept until the first one that differs, and if all of them match one more token is drawn at the last position, so n right guesses give n + 1 tokens. llama.cpp drafts at most 3 tokens per round by default. It also has a second rule that accepts a guess with a probability; that one is not shown."
   />
 
+  <p>
+    One pass of the large model, several tokens out of it. That is the whole saving, and it is
+    only as large as the share of the draft that gets accepted.
+  </p>
+
   <p class="carry">
-    <strong>What to keep.</strong> One last norm and one matrix turn the last vector into a
+    <strong>What to keep.</strong> You can now take a model's scores to a token yourself. One last norm and one matrix turn the last vector into a
     score per vocabulary entry. That is all the model outputs. A chain of small steps then
     edits the scores (penalties), cuts the unlikely ones (top-k, top-p, min-p), sharpens or
     flattens what is left (temperature) and draws one token. Different settings change the
@@ -3935,6 +4185,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </table>
   </div>
 
+    <p class="note mono">
+      Changed on master since 94f3af3d0 (commit a38695013): the head is now <code>build_lora_mm(model.output,
+      cur)</code>; the field <code>output_s</code> is gone, and scales live in a map read by
+      <code>get_weight_scale</code>.
+    </p>
+
   <ExplainerVideo
     slug="head-llamacpp"
     width={1920}
@@ -3968,8 +4224,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   </Thread>
 
   <p>
-    So far one text went through the model, and in the loop one token at a time. Nothing in
-    the model requires that. Every step of a block works on one token's column of numbers
+    So far one text went through the model, and in the loop one token at a time. A server with a
+    hundred users cannot work that way, and nothing in the model requires it. Every step of a block works on one token's column of numbers
     alone: the norms, every matrix of the feed-forward part, the output head. The one
     exception is attention, where a token reads the others (level 3), and there a
     <strong>mask</strong> already decides who may read whom.
@@ -3979,7 +4235,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     together. The stream becomes <code>[n_embd × n_tokens]</code> with one column per token,
     wherever the token comes from. A <strong>batch</strong> is that list of tokens, each with
     two labels: its <strong>position</strong> in its own text, and the number of the text it
-    belongs to, its <strong>sequence id</strong>.
+    belongs to, its <strong>sequence id</strong>. Here is the idea on Pico:
   </p>
 
   <ExplainerVideo
@@ -3989,6 +4245,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 7.1. The opening picture is the map of clip 6.1. The vectors of the, cat and sat are the rows of the embedding table printed in level 1; those of dog and ran are not printed there, so their circles are grey rings. The two additions inside the block (level 2) are not drawn. The dashed red arrow from sat to dog stands for every entry the mask closes between the two texts; the mask itself is the subject of clip 7.3."
   />
+
+  <p>
+    Columns from two texts, side by side, through the same block: for everything but
+    attention, a batch is just a wider stream.
+  </p>
 
   <h3 id="batch">What a batch is</h3>
   <p>
@@ -4009,6 +4270,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
       </tbody>
     </table>
   </div>
+
+  <p>The same batch, built token by token:</p>
 
   <ExplainerVideo
     slug="batch-list"
@@ -4046,7 +4309,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     level 3. Nothing else separates the two texts. They share the stream, the weights and every
     multiplication, and <code>dog</code> still never sees <code>the cat sat</code>. Whether
     the rows of both texts lie in one table or in one table per sequence is the choice of
-    level 4 (a unified cache, or one stream per sequence); the rule is the same.
+    level 4 (a unified cache, or one stream per sequence); the rule is the same. The rule, pair
+    by pair:
   </p>
 
   <ExplainerVideo
@@ -4100,6 +4364,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     ; the second text's token reads {CELLS7.filter((k) => allowed7(DECODE7[1], k)).length} (dog, ran, itself)
   </p>
 
+  <p>The prefill pass, then two decode passes, with every open entry of the mask as an arrow:</p>
+
   <ExplainerVideo
     slug="batch-shapes"
     width={1920}
@@ -4112,6 +4378,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     One pass has two costs. The arithmetic grows with the number of tokens in the batch: each
     token is multiplied with every weight once, which is about 2 operations per weight. The other cost does not grow. The weights sit in the card's memory, but the part that does the arithmetic can only pull them across at a fixed rate, and every pass pulls all of them across once, however many tokens ride on that pass.
+    Before the table, a guess: is a pass over a prompt of 512 tokens 512 times slower than a pass
+    over one?
   </p>
   <div class="table-wrap">
     <table class="matrix mono">
@@ -4125,6 +4393,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </table>
   </div>
   <p>
+    Not on a typical card. The weights are read once either way; only the arithmetic grows.
     A pass is a bus trip: it costs almost the same whether one token is on board or eight. For a
     single new token the processor waits for memory most of the time. The speed is then
     about the memory's bandwidth divided by the size of the weights: a graphics card whose
@@ -4146,6 +4415,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     <figcaption class="mono">A sketch without a scale. The pale band is the time of a pass: whichever of the two lines is higher. Where they cross depends on the machine.</figcaption>
   </figure>
 
+  <p>The two costs, as the number of tokens in a pass grows:</p>
+
   <ExplainerVideo
     slug="pass-cost"
     width={1920}
@@ -4166,7 +4437,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     With several sequences in a batch there is more than one way to cut. In order, as the
     tokens come. Or with the same number of tokens from each sequence in every piece, which
-    models that keep one state per sequence need. Or one sequence at a time.
+    models that keep one state per sequence need. Or one sequence at a time. The three cuts, to
+    scale:
   </p>
 
   <ExplainerVideo
@@ -4188,6 +4460,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     both are in the same table: the rows get one more owner. And when a conversation comes
     back with a text that begins like the one already in the cache, those rows are kept and
     only the new end is computed. A chat that resends its whole history at every turn has only its last message computed.
+    Both, on Pico's words:
   </p>
 
   <ExplainerVideo
@@ -4206,6 +4479,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     received one. Conversations start and end at any time without the others waiting. This is
     <strong>continuous batching</strong>, and it is why a server's total speed grows with the
     number of people using it, up to the point where the arithmetic, or the memory for all their caches, is the limit. The older way, static batching, waits for the longest text of a batch to finish before it starts new ones.
+    Here is that loop, drawn small:
   </p>
 
   <ExplainerVideo
@@ -4216,8 +4490,13 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 7.8. An example drawn small: four conversations with prompts of 6, 10, 4 and 5 tokens, three slots, and at most 8 tokens in a batch; the totals under the lanes are computed from it. Inside a turn the new token of every writing slot goes in first, then as much of a waiting prompt as fits; this order was read in the server source of another checkout of llama.cpp, because the copy of master this page was checked against has no server source. The three options are from master."
   />
 
+  <p>
+    No slot waits for another to finish: the batch is built again at every turn, from whoever
+    has something to do.
+  </p>
+
   <p class="carry">
-    <strong>What to keep.</strong> A batch is a list of tokens, each with a position and the
+    <strong>What to keep.</strong> You can now read a server's speed off its batches. A batch is a list of tokens, each with a position and the
     number of its text; the mask keeps texts apart, so any mix can share one pass. Reading a
     prompt puts many tokens through each pass over the weights and is limited by arithmetic;
     writing puts one through and is limited by how fast the weights can be read from memory.
@@ -4232,8 +4511,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     Names and line numbers are from llama.cpp master at 94f3af3d0 (22 Nov 2026). The source
     page gives this table for the older <code>llama_batch</code> structure and
     <code>llama_decode</code>; both are marked as deprecated in master, and the table below
-    uses what replaces them. The server's own source is not in the copy this page was checked
-    against, so its row gives only the options.
+    uses what replaces them. The server's loop is in <code>tools/server/server-context.cpp</code>:
+    on master of 3 December 2026 it first adds the sampled tokens to the batch (line 3966), then
+    pending prompts without exceeding <code>n_batch</code> (line 3978).
   </p>
   <div class="table-wrap">
     <table class="codemap">
@@ -4338,8 +4618,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </table>
   </div>
   <p>
-    This level stays with the ideas. It is the one level with no llama.cpp section: the
-    reference page lists the names these parts have there.
+    This level stays with the ideas and is the one level with no llama.cpp section; the glossary
+    at the end of level 10 gives the names these parts have there. First, the five families on
+    the path we followed:
   </p>
 
   <ExplainerVideo
@@ -4355,7 +4636,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     A model that writes must not read ahead: the token it is about to choose is not there yet,
     so the mask closes everything later (level 3). An <strong>encoder</strong> does not write.
     Its whole input is there from the start, and its only job is to describe it well. So the
-    mask is dropped: every token reads every token, the ones after it too.
+    mask is dropped: every token reads every token, the ones after it too. Before the table, a
+    guess: whose weights change when the mask goes, and whose stay the same?
   </p>
   <div class="table-wrap">
     <table class="matrix mono">
@@ -4391,6 +4673,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </div>
     <figcaption class="mono">An example of a training text for an encoder: the hidden word is guessed from what stands before and after it.</figcaption>
   </figure>
+
+  <p>Head 0 of level 3, with the mask and without it:</p>
 
   <ExplainerVideo
     slug="encoder-both"
@@ -4435,7 +4719,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     The encoder's output does not change while the answer is written. So the keys and values
     of the cross-attention are computed once per input and used at every step; only the
-    decoder's own cache grows.
+    decoder's own cache grows. An encoder-decoder at work, then one read of its bridge:
   </p>
 
   <ExplainerVideo
@@ -4503,6 +4787,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     <figcaption class="mono">Search by vectors on the left, a reranker on the right. In practice the first finds candidates and the second sorts them.</figcaption>
   </figure>
 
+  <p>Three vectors into one, step by step:</p>
+
   <ExplainerVideo
     slug="one-vector"
     width={1920}
@@ -4533,6 +4819,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     The price is exact recall. A row of the cache is the token as it was; a state is a summary
     in which an old token is whatever is left of it after everything that came since. The
     reward is that memory and the cost of a token stay the same however long the text is.
+    The two kinds of layer, on the same text:
   </p>
 
   <ExplainerVideo
@@ -4556,6 +4843,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     A token can say "forget most of what was there" or "keep it and add little of me". This
     is the word <em>selective</em> in its name: the block decides, token by token, what its
     fixed-size memory is spent on.
+    One step of such a block, for two tokens in a row:
   </p>
 
   <ExplainerVideo
@@ -4598,6 +4886,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     Some models take the other way in: the patches do not join the stream, and the language
     model reads them through a bridge like the one between an encoder and a decoder.
+    Here is a picture entering the batch:
   </p>
 
   <ExplainerVideo
@@ -4608,8 +4897,13 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 8.8. A picture enters the batch as entries that arrive already embedded. The picture is drawn for this clip, 16 by 16 pixels, and cut into 16 patches of 4 by 4; a real patch of 14 by 14 pixels in 3 colours is 588 numbers. Each patch becomes a vector; an image encoder lets every patch read every patch, and a projector gives the vectors the width of a token's vector (8 in Pico). In the batch of clip 7.2 the four tokens are Pico's, with Pico's numbers; a patch has no number, and its position has two parts, a row and a column. Pico takes no image: the vectors are pictograms. The strip at the end is to scale: 4 tokens, then the 256 patches of a picture of 224 by 224 pixels."
   />
 
+  <p>
+    From the language model's side nothing is new: the picture became sixteen more columns in
+    the stream.
+  </p>
+
   <p class="carry">
-    <strong>What to keep.</strong> One set of parts, four changes. Drop the mask and a model
+    <strong>What to keep.</strong> You can now place any model you meet by the one part it changes. One set of parts, four changes. Drop the mask and a model
     describes a text instead of continuing it. Add a second attention that reads another
     stack's output and it writes one text while looking at another. Stop before the head and
     pool, and a text becomes one vector to compare. Replace the growing cache by a fixed state
@@ -4645,6 +4939,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     stored again with 8, 5, 4 or even 2 bits each. The
     model's shapes, its blocks and its arithmetic stay what they were; only the bytes behind
     each matrix change, and the small routine that reads them.
+    The same weights at three sizes, on one clock:
   </p>
 
   <ExplainerVideo
@@ -4655,6 +4950,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 9.1. The same weights at three sizes, on one clock. The sizes are Llama-3-8B's files from the reference page: 16.1 GB at 16 bits per weight, 8.5 GB at about 8, 4.9 GB at about 5; the stacks are to scale. The road, 500 GB per second, is the example of clip 7.5, not a measurement: with it a pass takes 32, 17 and 10 ms, so 31, 59 and 102 tokens per second. The arithmetic of a pass is left out, as it was small for one token in clip 7.5. The outline at the end is a memory of 8 GB, an example of a machine."
   />
 
+  <p>
+    Half the bytes, about twice the tokens per second: on a machine that waits for its memory,
+    speed follows size.
+  </p>
+
   <h3 id="q-scale">A scale and a small integer</h3>
   <p>
     Four bits can only say sixteen things. So a weight is not stored as itself. The weights
@@ -4663,6 +4963,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     weight of the block. A weight is then stored as the number of its nearest level: a small
     integer. Reading it back gives the level, not the weight; the gap between the two is the
     error, and it is at most the distance between two levels.
+    Sixteen weights of Pico's gate matrix, on their sixteen levels:
   </p>
 
   <ExplainerVideo
@@ -4673,13 +4974,19 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 9.2. Sixteen weights of a block of Pico's gate matrix, as cells and then as dots on a line of values. Four bits make sixteen patterns, so sixteen levels: a weight is stored as the number of its nearest level, and read back as that level. The weights, their numbers and the scale are the reference page's; what is read back and the gaps are computed. The levels are numbered as the 4-bit type of clip 9.3 numbers them, 0 at the largest value. The 16 bits of 0.2 are its real pattern. The second block, with small weights, is made up. With 8 bits the rule gives 255 levels, and the gap for 0.2 goes from 0.025 to 0.0016."
   />
 
+  <p>
+    Two weights closer together than one level can land on the same integer. Read back, they
+    are the same number: that is all the error there is, and it is at most one level wide.
+  </p>
+
   <h3 id="q-block">One block, with Pico's numbers</h3>
   <p>
     The simplest 4-bit type is called Q4_0. A block is 32 weights. Its scale <code>d</code>
     is the value of largest size in the block, divided by −8: that value then lands exactly on
     the level −8, and the levels −8 to 7 cover the block. A weight <code>x</code> becomes
     the integer <code>q = round(x / d) + 8</code>, kept between 0 and 15. Reading it back
-    gives <code>(q − 8) · d</code>.
+    gives <code>(q − 8) · d</code>. Before the table, a guess: in a block whose scale is
+    −0.075, what does the weight 0.2 come back as?
   </p>
   {[0, 8].map((o) => (
     <div class="table-wrap">
@@ -4700,6 +5007,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     (5 − 8) · (−0.075) = 0.225. The weight 0.2 is read back as 0.225. The value 0.6 that set
     the scale is one of the sixteen weights of the block that the reference page does not
     print: it becomes the integer 0 and is read back as 0.6 exactly.
+    The rule on the whole block:
   </p>
 
   <ExplainerVideo
@@ -4729,6 +5037,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <p>
     A row of 4 096 weights, the width of Llama-3-8B, is 128 such blocks: 2 304 bytes, against
     8 192 bytes as 16-bit numbers.
+    The block in memory, byte by byte:
   </p>
 
   <ExplainerVideo
@@ -4764,6 +5073,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     <code>q · (d · scale_j) − (dmin · min_j)</code>. Because a block is 256 weights, a row has
     to be a multiple of 256 wide for these types; a matrix that is not is stored in another
     type.
+    256 real weights, stored both ways:
   </p>
 
   <ExplainerVideo
@@ -4799,6 +5109,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     A name that ends in _S, _M or _L (small, medium, large) is a mix: most matrices use the type in the name, and a few
     that matter more are kept at a higher one. The types that start with IQ replace the evenly
     spaced levels by a table of patterns; the smallest of them need statistics gathered on real text to be usable. Gathering them means running the model on sample text and noting which inputs of each matrix are usually large: the weights that meet large inputs are then rounded with more care, at no cost in bits. Two more 4-bit types exist for the processors that can compute on them directly.
+    The ladder, to scale:
   </p>
 
   <ExplainerVideo
@@ -4855,6 +5166,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     and in 48 or 50 of 64 (75 to 78 %) at 4 bits, depending on the type. Its file goes from
     261.8 MB at 16 bits to 143.2 MB at 8 and 89.9 MB at 4. Before trusting a small file,
     compare its output with the large one's on your own text.
+    Where the bits go in Q4_K_M, matrix by matrix:
   </p>
 
   <ExplainerVideo
@@ -4873,6 +5185,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     integers, and applies the scale once at the end. Faster still, the vector is quantised
     too, to 8 bits with a scale of its own, on the fly: the sum is then all integers, and the
     two scales are applied to it at the end.
+    One dot product, three ways:
   </p>
 
   <ExplainerVideo
@@ -4883,8 +5196,13 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="Clip 9.8. One dot product, three ways. The eight weights and the numbers they are stored as are the first eight of clip 9.3's block; the vector is Pico's normed vector of the, from level 2. Pairing them is for the arithmetic only: it is not a product Pico computes. With the weights as printed the sum is 1.279. With the stored numbers minus 8, the sum is −17.826 and the scale is applied once: 1.337. With the vector as whole numbers of 8 bits too (its scale is 2.097 / 127), the sum is the whole number −1 081, and the two scales give 1.339. All of it is computed in the clip. The last way is what llama.cpp's plain routine for these two types does."
   />
 
+  <p>
+    The scale is applied once per block, not once per weight, and the weights are never turned
+    back into 16-bit numbers on the way.
+  </p>
+
   <p class="carry">
-    <strong>What to keep.</strong> A quantised weight is a small integer and a scale shared
+    <strong>What to keep.</strong> You can now read a quantised file's name and know what is in it. A quantised weight is a small integer and a scale shared
     by its block; the K types add finer scales for the same price. The shapes and the
     arithmetic stay, the bytes shrink, and since a pass is limited by reading bytes, speed
     follows size. A file's name says its type; a mix keeps the matrices that matter most at
@@ -4895,9 +5213,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
 
   <InLlamaCpp id="llamacpp-9" title="the bytes of a block as a struct, the routines that fill and read it, a file quantised and measured for real">
   <p>
-    Names and line numbers are from llama.cpp master at 94f3af3d0 (22 Nov 2026). The tools
-    that quantise a model file are not in the copy this page was checked against, so their
-    row gives the function they call.
+    Names and line numbers are from llama.cpp master at 94f3af3d0 (22 Nov 2026). The tool that
+    quantises a model file, <code>tools/quantize</code>, is a front end to the function its row
+    gives.
   </p>
   <div class="table-wrap">
     <table class="codemap">
@@ -5007,6 +5325,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     caption="One pass, and what is around it. Each box links to its level; the count is the number of clips that level has on this page."
   />
 
+  <p>The same map, walked once with <code>sat</code>:</p>
+
   <ExplainerVideo
     slug="pass-map"
     width={1920}
@@ -5029,6 +5349,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     <code>[n_kv, T, 32]</code>: one score for each cached position, each new token and each
     head. The keys have 8 heads and the queries 32, so each head of keys serves four heads
     of queries (level 3).
+    The rule, on Pico's cells:
   </p>
 
   <ExplainerVideo
@@ -5120,7 +5441,14 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
         </tbody>
       </table>
     </div>
+    <p class="note mono">
+      On master since 94f3af3d0, the helper calls behind the rows written <code>ggml_mul_mat</code> go through
+      <code>ggml_mul_mat_ext</code>, which can carry a scale for FP8 and NVFP4 weights (commit a38695013). As
+      operations of the graph, the rows are unchanged.
+    </p>
   </InLlamaCpp>
+
+  <p>The table, run on Pico's cells, in two halves:</p>
 
   <ExplainerVideo
     slug="pass-ops-a"
@@ -5137,6 +5465,11 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     loop={true}
     caption="Clip 10.4. Operations 13 to 20 of the table on Pico's cells. Every number of sat is the reference page's (levels 2, 5 and 6): the stream after the first add, its normed copy, the two widened vectors of 12 numbers, their product after the curve, what the feed-forward part adds, the stream after the second add (0.956 − 0.581 = 0.375 for the second number), its last norm, the output matrix of ten rows, and the ten scores. One thing is computed in the clip: the first widened vector after the curve, of which the page prints three values. The and cat are cells without numbers: the reference page does not print them."
   />
+
+  <p>
+    Twenty operations, and every number of <code>sat</code> in them is one an earlier level
+    already computed.
+  </p>
 
   <h3 id="pass-sizes">The same list, at two sizes</h3>
   <p>
@@ -5170,6 +5503,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     </figcaption>
   </figure>
 
+  <p>One tile per operation, at both sizes:</p>
+
   <ExplainerVideo
     slug="pass-sizes"
     width={1920}
@@ -5184,6 +5519,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     next call carries one token instead of three: every <code>[…, 3]</code> of the table
     becomes <code>[…, 1]</code>, operation 7 writes one more cell, and operation 8 hands
     back four cells instead of three. Pico then gives <code>.</code> 30.9 %.
+    The second call, on the map:
   </p>
 
   <ExplainerVideo
@@ -5216,6 +5552,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     take the others as given, and the check of a from-scratch pass is made on a real model.
   </p>
 
+  <p>The checklist, drawing the map one step at a time:</p>
+
   <ExplainerVideo
     slug="pass-checklist"
     width={1920}
@@ -5225,8 +5563,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   />
 
   <p>
-    The checklist is not a simplification, and this was checked on a real model of 292 800
-    weights with this layout. A program of 147 lines of Python, written from the checklist
+    Is the checklist really enough? I checked, on a real model of 292 800 weights with this
+    layout. A program of 147 lines of Python, written from the checklist
     with no library for language models in it, gives the scores a real implementation gives:
     the same most likely token, and a largest difference of 0.000004 over the 512 scores when
     both compute with 32-bit numbers. And watching that implementation run one pass shows the
@@ -5309,7 +5647,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   <h3 id="pass-atlas">Every clip, on the map</h3>
   <p>
     The page ends where this level began, on the map, with every clip of the page at the
-    box it explains.
+    box it explains:
   </p>
 
   <ExplainerVideo
@@ -5321,13 +5659,12 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
   />
 
   <p class="carry">
-    <strong>What to keep, from the whole page.</strong> A language model is one function
-    from a text to a score per vocabulary entry. Text is cut into ids, ids pick vectors, and
-    a stack of identical blocks adds corrections to those vectors: attention, where tokens
-    read each other under a mask, then a feed-forward part, where each token is worked on
-    alone. The last vector becomes scores, a small chain picks a token, and the function is
-    called again on one token, with a cache holding what the earlier ones computed. Batches,
-    other wirings and fewer bits per weight change how that path is run, not what it is.
+    <strong>What you can do now.</strong> Follow any decoder-only model from a text to its next
+    token, and check each step on paper: cut the text into ids, pick their rows, let every block
+    add attention's and the feed-forward part's corrections to the stream, turn the last vector
+    into scores and draw a token; then do it again for one token, with a cache. Batches, other
+    wirings and fewer bits per weight change how that path is run, not what it is. And if a
+    number on this page does not hold when you check it, I would like to hear about it.
   </p>
 
   <p class="note mono">
