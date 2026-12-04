@@ -378,10 +378,30 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
 >
   <SeriesNav slot="header-extra" current="token-to-logit" />
   <p>
-    The first time I opened llama.cpp, I could read every line and understand almost none of it.
-    I come from low-level systems: binaries, memory, what a program really does when it runs. In
-    llama.cpp I could follow the threads, the buffers and the copies to the graphics card, but a
-    pass of the model was a list of operations called <code>mul_mat</code>, <code>rope</code> and
+    Ask a chatbot something and watch the answer arrive: a word, then the next, then the next, as
+    if someone were typing on the other side. Nobody is. A program is doing arithmetic on a file of
+    numbers that were fixed long before you asked. For a model small enough to run on a laptop:
+    eight billion numbers, some sixteen billion operations per word, and no word can start
+    before the previous one is out.
+  </p>
+  <p>
+    So how does a file of numbers continue a sentence it has never seen? Why one word at a time?
+    And what exactly does the machine do between two words? This page opens the box and follows
+    your text through it: in as small pieces called tokens, out as one score for every piece that
+    could come next, the logits. Token to logit, and round again.
+  </p>
+  <p>
+    The machine I wanted to understand is <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>.
+    Its name says where it started: in March 2023, Georgi Gerganov wrote it to run Meta's LLaMA
+    model in plain C and C++ on a MacBook, with each weight cut to four bits. It has since grown
+    into an open-source engine for about 180 model architectures, and it runs on anything from a
+    laptop's processor to a server full of graphics cards.
+  </p>
+  <p>
+    I come from low-level systems: binaries, memory, what a program really does when it runs. The
+    first time I opened llama.cpp, I could read every line and understand almost none of it. I
+    could follow the threads, the buffers and the copies to the graphics card, but a pass of the
+    model was a list of operations called <code>mul_mat</code>, <code>rope</code> and
     <code>rms_norm</code>, on arrays of numbers that meant nothing to me. You can't reason about an
     engine without knowing what it runs: why its cache grows with every token, why each new token
     costs a full read of the weights, why four bits per weight are enough. So I went back to what
@@ -397,8 +417,8 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     pictures stop: at the numbers, and at the code.
   </p>
   <p>
-    This page follows one tiny model, <strong>Pico</strong>, through everything a language model
-    does between receiving text and choosing the next word. Pico has a vocabulary of ten entries
+    To get to the numbers, we follow one tiny model, <strong>Pico</strong>, through everything a
+    language model does between receiving text and choosing the next word. Pico has a vocabulary of ten entries
     and 664 weights, small enough that every number can be checked by hand. Next to it, the
     same quantities are given for <strong>Llama-3-8B</strong>, so each idea is shown once at a
     size you can see and once at a size you would actually run.
@@ -411,7 +431,7 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
     comes in and what goes out.
   </p>
   <p>
-    How one real program does each thing, llama.cpp, is kept in sections marked
+    How llama.cpp does each thing is kept in sections marked
     <span class="llama mono">in llama.cpp</span>. They are closed, and the page reads from start
     to end without opening any of them: they hold the names of functions and files, the flags,
     walks through the code and recorded runs, for when you want to find an idea in the source.
@@ -5746,7 +5766,9 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
       <span class="mono">94f3af3d0</span> (22 November 2026), and the llama.cpp code the clips
       show is that of the same commit. They were checked again against master of 3 December 2026
       (<span class="mono">869790b69</span>): the names hold, the line numbers have moved in
-      several files, and where the code itself changed, a note in that level says so.
+      several files, and where the code itself changed, a note in that level says so. Where
+      llama.cpp started, in the opening, is from its first commit
+      (<span class="mono">26c084662</span>, 10 March 2023) and the README it had that day.
     </p>
     <p>
       The terminal clips are recordings of real runs, made as shown, not typed in afterwards.
