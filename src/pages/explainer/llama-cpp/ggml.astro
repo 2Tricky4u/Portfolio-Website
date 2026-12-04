@@ -4303,6 +4303,20 @@ const label = (key: string) => key.split('@')[0];
       {timeline.runs === 7 ? 'seven' : timeline.runs} recordings with the probe in place, has {rtMs(rtMed.context)} and
       {rtMs(rtMed.kept)} ms. Same run, same work.
     </p>
+    <p>
+      Explanations read while writing it, to find the clearest way to show each idea. Nothing on
+      the page is taken from them; where one is quoted, the text names it.
+    </p>
+    <ul class="refs">
+      <li><strong>Tensors and views.</strong> Edward Z. Yang, <a href="https://blog.ezyang.com/2019/05/pytorch-internals/">PyTorch internals</a> (2019).</li>
+      <li><strong>A graph that computes nothing until it is run.</strong> Jacob Buckman, <a href="https://jacobbuckman.com/2018-06-25-tensorflow-the-confusing-parts-1/">Tensorflow, the confusing parts (1)</a> (2018); Xuan-Son Nguyen et al., <a href="https://huggingface.co/blog/introduction-to-ggml">Introduction to ggml</a> (Hugging Face, 2024).</li>
+      <li><strong>Planning memory.</strong> Juhyun Lee and Yury Pisarchyk, <a href="https://blog.tensorflow.org/2020/10/optimizing-tensorflow-lite-runtime.html">Optimizing TensorFlow Lite Runtime Memory</a> (2020); Zachary DeVito, <a href="https://zdevito.github.io/2022/08/04/cuda-caching-allocator.html">A guide to PyTorch's CUDA Caching Allocator</a> (2022).</li>
+      <li><strong>Splitting a model between devices.</strong> Sylvain Gugger, <a href="https://huggingface.co/blog/accelerate-large-models">How Accelerate runs very large models thanks to PyTorch</a> (Hugging Face, 2022).</li>
+      <li><strong>Threads and a barrier.</strong> David Bindel, <a href="https://www.cs.cornell.edu/courses/CS5220/2020fa/lec/2020-10-13-openmp.html">OpenMP programming</a> (Cornell CS 5220 notes, 2020).</li>
+      <li><strong>Launching work on a card.</strong> Alan Gray, <a href="https://developer.nvidia.com/blog/cuda-graphs/">Getting Started with CUDA Graphs</a> (NVIDIA, 2019) and <a href="https://developer.nvidia.com/blog/optimizing-llama-cpp-ai-inference-with-cuda-graphs/">Optimizing llama.cpp AI Inference with CUDA Graphs</a> (NVIDIA, 2024).</li>
+      <li><strong>Mapping and pages.</strong> Justine Tunney, <a href="https://justine.lol/mmap/">Edge AI Just Got Faster</a> (2023); Julia Evans, <a href="https://jvns.ca/blog/2016/12/03/how-much-memory-is-my-process-using-/">How much memory is my process using?</a> (2016).</li>
+      <li><strong>llama.cpp and ggml as a whole.</strong> Finbarr Timbers, <a href="https://finbarr.ca/how-is-llama-cpp-possible/">How is LLaMa.cpp possible?</a> (2023); Omri Mallis, <a href="https://www.omrimallis.com/posts/understanding-how-llm-inference-works-with-llama-cpp/">Understanding how LLM inference works with llama.cpp</a> (2023). Both describe older versions of the code.</li>
+    </ul>
   </Callout>
 </ProseLayout>
 
@@ -5118,5 +5132,14 @@ const label = (key: string) => key.split('@')[0];
     .pcol {
       font-size: 0.54rem;
     }
+  }
+  .refs {
+    margin: 0 0 var(--space-2);
+    padding-left: 1.1rem;
+    font-size: var(--text-sm);
+  }
+
+  .refs li {
+    margin: 0 0 var(--space-1);
   }
 </style>

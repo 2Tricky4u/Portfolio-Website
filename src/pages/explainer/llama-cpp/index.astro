@@ -1756,6 +1756,19 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
       subcommands, whether the processor backend is always built, which graphs a context measures, and how the web
       page gets into the server.
     </p>
+    <p>
+      Explanations read while writing it, to find the clearest way to show each idea. Nothing on
+      the page is taken from them; where one is quoted, the text names it.
+    </p>
+    <ul class="refs">
+      <li>Vicki Boykis, <a href="https://vickiboykis.com/2024/02/28/gguf-the-long-way-around/">GGUF, the long way around</a> (2024), and the format's own <a href="https://github.com/ggml-org/ggml/blob/master/docs/gguf.md">specification</a>.</li>
+      <li>Chris Lattner, <a href="https://aosabook.org/en/v1/llvm.html">LLVM</a>, in <em>The Architecture of Open Source Applications</em> (2011), and SQLite's <a href="https://sqlite.org/arch.html">Architecture of SQLite</a>: two tours of a large program by its layers.</li>
+      <li>Steve Kobes, <a href="https://docs.google.com/presentation/d/1boPxbgNrTU0ddsc144rcXayGA_WF53k96imRH8Mp34Y">Life of a Pixel</a> (Chromium, 2020), and Jamie Hannaford, <a href="https://github.com/jamiehannaford/what-happens-when-k8s">What happens when … Kubernetes edition!</a>: one request followed through every layer.</li>
+      <li>Patrick von Platen, <a href="https://huggingface.co/blog/transformers-design-philosophy"><s>Don't</s> Repeat Yourself</a> (Hugging Face, 2022), quoted in level 6.</li>
+      <li>llama.cpp's own guides: <a href="https://github.com/ggml-org/llama.cpp/blob/master/docs/development/HOWTO-add-model.md">adding a model</a> and <a href="https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README-dev.md">the server for developers</a>.</li>
+      <li>Matthew Carrigan, <a href="https://huggingface.co/blog/chat-templates">Chat Templates</a> (Hugging Face, 2023).</li>
+      <li>Aleksa Gordić, <a href="https://vllm.ai/blog/anatomy-of-vllm">Inside vLLM: Anatomy of a High-Throughput LLM Inference System</a> (2025), and Cade Daniel et al., <a href="https://www.anyscale.com/blog/continuous-batching-llm-inference">How continuous batching enables 23x throughput in LLM inference</a> (Anyscale, 2023).</li>
+    </ul>
   </Callout>
 </ProseLayout>
 
@@ -2483,5 +2496,14 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     .builder li {
       grid-template-columns: 3.2rem 7.5rem 1fr;
     }
+  }
+  .refs {
+    margin: 0 0 var(--space-2);
+    padding-left: 1.1rem;
+    font-size: var(--text-sm);
+  }
+
+  .refs li {
+    margin: 0 0 var(--space-1);
   }
 </style>
