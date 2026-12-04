@@ -10,3 +10,6 @@ dist/
 .astro/
 node_modules/
 _commitmsg.txt
+
+# Clips are served as mp4 only (src/components/ExplainerVideo.astro); the webm files stay on disk, not in git.
+public/explainers/**/*.webm
