@@ -378,6 +378,25 @@ for (int n_pos = 0; n_pos + n_tokens < n_prompt + n_predict; ) {
 >
   <SeriesNav slot="header-extra" current="token-to-logit" />
   <p>
+    The first time I opened llama.cpp, I could read every line and understand almost none of it.
+    I come from low-level systems: binaries, memory, what a program really does when it runs. In
+    llama.cpp I could follow the threads, the buffers and the copies to the graphics card, but a
+    pass of the model was a list of operations called <code>mul_mat</code>, <code>rope</code> and
+    <code>rms_norm</code>, on arrays of numbers that meant nothing to me. You can't reason about an
+    engine without knowing what it runs: why its cache grows with every token, why each new token
+    costs a full read of the weights, why four bits per weight are enough. So I went back to what
+    the engine computes, and wrote it down the way I needed it: on numbers small enough to check
+    by hand, with the shapes and bytes they cost on a real model, and with the place in llama.cpp
+    where each step happens.
+  </p>
+  <p>
+    One piece of advice before you start. If transformers and attention are new to you, watch
+    3Blue1Brown's <a href="https://www.youtube.com/playlist?list=PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi">series
+    on neural networks</a> first, at least its chapters on transformers and attention. They build
+    the intuition in pictures better than anything else I know. This page picks up where the
+    pictures stop: at the numbers, and at the code.
+  </p>
+  <p>
     This page follows one tiny model, <strong>Pico</strong>, through everything a language model
     does between receiving text and choosing the next word. Pico has a vocabulary of ten entries
     and 664 weights, small enough that every number can be checked by hand. Next to it, the
