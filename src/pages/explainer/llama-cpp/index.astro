@@ -21,7 +21,7 @@ import RepoMap from '../../../components/llamacpp/RepoMap.astro';
 import RunPipeline from '../../../components/llamacpp/RunPipeline.astro';
 import GgufFile from '../../../components/llamacpp/GgufFile.astro';
 import ProcessCall from '../../../components/llamacpp/ProcessCall.astro';
-import ClipSlot from '../../../components/ClipSlot.astro';
+import ExplainerVideo from '../../../components/ExplainerVideo.astro';
 import { PARTS, ROWS } from '../../../data/llamacpp/parts';
 import { REFS, at, COMMIT, COMMIT_DATE } from '../../../data/llamacpp/refs';
 import run from '../../../data/llamacpp/run-stories260k.json';
@@ -285,7 +285,7 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
   title="Inside llama.cpp"
   description="How the program that runs a language model is put together: the repository of llama.cpp from the top down, followed through one real run, with figures you can step through."
   kicker="// explainer · llama.cpp"
-  meta={['part 1 of 3: llama.cpp, top down', 'one real run']}
+  meta={['part 1 of 3: llama.cpp, top down', 'one real run', '6 clips']}
   backHref="/writeups/"
   backLabel="writeups"
   variant="writeup"
@@ -452,6 +452,17 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     library is the same pass written again for another model. What's left, the part every run
     goes through, is small enough to follow in one page. That's the part we'll follow.
   </p>
+  <p>
+    Before opening any row, here are the five at work: one request, a chat message sent to the
+    server, followed down through the map to the processor and back.
+  </p>
+  <ExplainerVideo
+    slug="repo-descent"
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 0.1. The five rows are those of the map above, at their size in lines of source. The request is a real one: the times are when it crossed from one library into the next one down, and the last chart is how the time of the whole request divided between the rows."
+  />
 
   <h3 id="build">What the build says</h3>
   <p>
@@ -712,9 +723,12 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     weights, and why a conversation can be thrown away without loading anything again.
   </p>
 
-  <ClipSlot
+  <ExplainerVideo
     slug="model-contexts"
-    caption="Clip 2.1. One model, two contexts: the weights exist once, each context adds its own cache and scratch space, and freeing a context leaves the model untouched. Memory and time measured at each step."
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 2.1. One model and two contexts on Gemma-3-270m, the second file of level 3. Memory is drawn to scale, one square per megabyte, and every size and time is measured. After the first context is freed, the second one and a new one give the same 262 144 scores as before, bit for bit."
   />
 
   <h3 id="lifetimes">Who exists when</h3>
@@ -843,9 +857,12 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     expect, and (at every pass, level 6) which operations to run.
   </p>
 
-  <ClipSlot
+  <ExplainerVideo
     slug="arch-questions"
-    caption="Clip 3.1. The name in the file picks one class of about 180. Two real models are asked the same three questions, their settings, their tensors and their graph, and give different answers."
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 3.1. The two files are stories260K and Gemma-3-270m. What each class asks for is read from its source file, the tensors from the two files, and the operations from one recorded pass of each."
   />
 
   <h3 id="mmap">Mapped, not copied</h3>
@@ -1127,8 +1144,11 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     stopped while it computes is different: what it already finished stays.
   </p>
 
-  <ClipSlot
+  <ExplainerVideo
     slug="process-refuse"
+    width={1920}
+    height={1080}
+    loop={true}
     caption="Clip 5.1. A batch of 80 tokens with 56 cells free: the memory tries it on its table of cells, undoes the trial, and the call returns 1 after 0.07 ms with the context unchanged, byte for byte. Then the earlier refusal at the check, the two ways of going on, and the one exception: a pass stopped while it computes keeps what was finished."
   />
 
@@ -1445,9 +1465,12 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     (level 8) has an interpreter for it.
   </p>
 
-  <ClipSlot
+  <ExplainerVideo
     slug="chat-template"
-    caption="Clip 7.1. A conversation becomes one text: the messages go through the template stored in the model file, the markers it adds are single tokens, and one of them ends the turn. The template and the ids are those of a real chat model."
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 7.1. The template is the one a small chat model, LFM2-350M, carries in its file; the text, the tokens and the answer are recorded. The last part shows what a marker typed in a message becomes: one switch of the tokenizer decides, and llama-server, measured, has it on."
   />
 
   <InLlamaCpp id="source-7" tag="in the source" title="the calls of sampling and of the vocabulary, the links, the kinds of tokeniser">
@@ -1592,9 +1615,12 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
     server per model, each a process of its own, and passes requests on.
   </p>
 
-  <ClipSlot
+  <ExplainerVideo
     slug="server-request"
-    caption="Clip 8.1. One request to the server, recorded: the JSON, the template, a slot, the prompt pass, the pieces streamed back. Then a second request with the same start, and how much of it came from the cache, as the server itself reports."
+    width={1920}
+    height={1080}
+    loop={true}
+    caption="Clip 8.1. Two requests to a real llama-server with the same model, recorded from the outside: every event with the time it arrived, and the server's own log. The second request starts like the first, and 56 of its 72 tokens are already in the slot."
   />
 
   <h3 id="tools">The other programs</h3>
@@ -1747,6 +1773,15 @@ const asksFns = ASKS.reduce((a, x) => a + x.fns, 0);
       (<span class="mono">probes/gguf_layout.py</span>, which uses nothing but the format's description) and the
       refusals of level 5 (<span class="mono">probes/batch_fit.cpp</span>). The line counts were made on the source
       tree of the same commit.
+    </p>
+    <p>
+      The six clips are built from recordings made for them, with the same commit: the two contexts of level 2
+      (<span class="mono">probes/two_contexts.cpp</span>), the two architectures of level 3
+      (<span class="mono">probes/arch_ask.py</span>, <span class="mono">probes/arch_graph.cpp</span>), the chat
+      template of level 7 (<span class="mono">probes/chat_text.cpp</span>), and for levels 0 and 8 a real
+      <code>llama-server</code> watched from the outside (<span class="mono">probes/row_trace.c</span>,
+      <span class="mono">probes/server_request.py</span>). Two more models appear in them, both small and public:
+      Gemma-3-270m and LFM2-350M. Their times are those of one laptop.
     </p>
     <p>
       The text was checked again against master of 3 December 2026 (<span class="mono">869790b69</span>, 312 commits
