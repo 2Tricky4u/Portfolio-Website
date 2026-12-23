@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>pwndbg field guide</title>
+<meta name="claude:search" content="A searchable GDB and pwndbg cheat sheet and debugging guide for C programs and network servers on Linux. Pick a symptom, jump to the technique and copy the commands. Covers breakpoints, memory, heap, crashes, core dumps, threads, deadlocks, forking servers, system call tracing, rr and stripped binaries. White page with emerald and pink blocks and an interactive sample of the pwndbg context screen.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0f0d,#eaf5ef);--soft:light-dark(#4b5551,#a5b8ae);--em:light-dark(#00a86b,#00764b);--emink:light-dark(#03130c,#fff);--pink:light-dark(#ffd6e0,#3b1722);--line:light-dark(#0b0f0d,#5b7568);--code:light-dark(#f1f4f2,#0b2419);--link:light-dark(#00633f,#5fe0ab);--chip:light-dark(#e3f5ec,#0f3324)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+h1,h2,h3{font-weight:800;line-height:1.08;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(26px,3vw,36px)}h3{font-size:19px;line-height:1.25}
+p{margin:0;max-width:68ch}
+a{color:var(--link)}
+pre,code,.term{font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-ligatures:none}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.9em}
+:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+#top{background:var(--em);color:var(--emink)}
+#top .in{display:grid;gap:24px}
+#top p{font-size:18px}
+.term{background:#07110c;color:#dcebe3;font-size:13px;line-height:1.55}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:14px 16px 0}
+.chips button{min-height:44px;padding:0 14px;border:1px solid #6d8a7c;background:none;color:#dcebe3;font:500 15px "Schibsted Grotesk",sans-serif;cursor:pointer}
+.chips button[aria-pressed=true]{background:#ffd6e0;border-color:#ffd6e0;color:#12060a}
+#cmd{display:block;padding:14px 16px;color:#ffd6e0;font-size:13px;white-space:pre-wrap}
+#pane{padding:0 16px 14px}
+#pane h3{font:600 13px "JetBrains Mono",monospace;color:#5fe0ab;border-top:1px solid #37564a;padding-top:8px;margin-top:8px}
+#pane pre{margin:4px 0;font:inherit}
+#pane p{font:15px/1.4 "Schibsted Grotesk",sans-serif;color:#ffd6e0;max-width:none}
+#pane b{color:#ffd6e0}
+.cap{font-size:14px!important}
+nav{background:var(--bg);border-bottom:1px solid var(--line)}
+nav{padding-inline:max(5vw,16px)}nav .in{display:grid;gap:4px;padding-block:10px}
+nav .scroll{display:flex;gap:20px;scrollbar-width:thin}
+nav a{flex:none;color:var(--ink);font-weight:500;text-decoration:none;min-height:44px;display:flex;align-items:center}
+nav a:hover{text-decoration:underline}
+@media(min-width:900px){nav{position:sticky;top:0;z-index:2}nav .in{grid-template-columns:minmax(0,1fr) 260px;gap:24px;align-items:center}}
+input{width:100%;min-height:44px;font:16px "Schibsted Grotesk",sans-serif;padding:0 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:0}
+#hits{font-size:14px;color:var(--soft)}
+#hits:empty{display:none}
+#symptoms,#defaults{background:var(--pink)}
+table{border-collapse:collapse;width:100%;margin-top:20px}
+th,td{text-align:start;vertical-align:top;padding:10px 16px 10px 0;border-top:1px solid var(--line)}
+th{border:0;font-size:14px}td:first-child{font-weight:700}
+.head{display:grid;gap:8px;margin-bottom:24px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:28px 32px}
+.t{border-top:2px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.t header{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.t header button{flex:none;min-height:44px;min-width:60px;border:0;background:none;color:var(--link);font:500 15px "Schibsted Grotesk",sans-serif;cursor:pointer;text-decoration:underline}
+.t pre{margin:0;background:#07110c;color:#eaf5ef;border:1px solid #37564a;padding:12px 14px;font-size:13.5px;line-height:1.7}
+.t p{font-size:16px;line-height:1.6;color:var(--ink)}
+.t pre code{font-size:inherit;overflow-wrap:normal}
+.t pre,.term{scrollbar-width:thin;scrollbar-color:#4f7365 transparent}
+.k{color:#5fe0ab;font-weight:600}.m{color:#ffb3c6;font-style:italic}.t pre .m:not(.x):not(:first-child){display:inline-block;padding-top:7px}.x{-webkit-user-select:none;user-select:none}.s{color:#ffe08a}.r{color:#8fd0ff}.f{color:#d9bcff}
+.t p code,td code,.head p code{background:var(--chip);color:var(--link);font-weight:600;padding:1px 5px;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.k[data-tip],.f[data-tip],code[data-tip]{cursor:help;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px}
+.k[data-tip]:hover,.f[data-tip]:hover,code[data-tip]:hover{text-decoration-style:solid}
+#tip{position:fixed;z-index:9;width:max-content;max-width:min(340px,calc(100vw - 24px));padding:12px 14px;background:#ffd6e0;color:#12060a;border:2px solid #07110c;font-size:15px;line-height:1.45;pointer-events:none}
+#tip b{display:block;font:600 14px "JetBrains Mono",monospace;margin-bottom:4px}#tip span{display:block;margin-top:6px;color:#5a1f32}#tip code{display:block;margin-top:8px;padding:7px 9px;background:#07110c;color:#d9bcff;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:break-word}
+main .head h2{justify-self:start;background:var(--em);color:var(--emink);padding:8px 14px 10px}
+footer{background:var(--em);color:var(--emink)}
+footer a{color:inherit}footer ul{columns:280px;padding-left:18px;margin:16px 0}footer li{margin-bottom:6px;break-inside:avoid}
+[hidden]{display:none!important}
+@media(max-width:600px){table{font-size:15px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;font-weight:400;color:var(--soft)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+
+<div id="top" class="band"><div class="in">
+<div class="head" style="margin:0"><h1>Debugging C with GDB and pwndbg</h1>
+<p>Reproduce the bug, stop as close to the cause as you can, then read the state. Choose the sections you want below: pwndbg prints them every time the program stops.</p></div>
+<div class="term"><div class="chips" id="chips" role="group" aria-label="Context sections"></div><code id="cmd"></code><div id="pane"></div></div>
+<p class="cap">Sample output with made-up addresses. The command has no quotes: pwndbg treats them as part of the section name. GDB does not accept a comment after a command, so Copy leaves the pink comments out. Hover over a command to see its format: CAPITALS are your values, [ ] is optional and | means pick one.</p>
+</div></div>
+
+<nav aria-label="Sections"><div class="in"><div class="scroll" id="links"></div><div><input id="find" type="search" placeholder="Search, e.g. fork or heap" aria-label="Search techniques"><div id="hits" aria-live="polite"></div></div></div></nav>
+
+<section id="symptoms" class="band"><div class="in"><div class="head"><h2>Start from the symptom</h2></div>
+<table class="stack"><thead><tr><th>Symptom</th><th>First move</th><th>Then</th></tr></thead><tbody id="sym"></tbody></table></div></section>
+
+<main id="main"></main>
+
+<div id="tip" role="tooltip" hidden></div>
+<footer class="band"><div class="in"><h2>Sources</h2>
+<p style="margin-top:12px">Commands were checked against the pwndbg source of 19 December 2026 and the current GDB manual. They were not all run on a live system. Version numbers mark features that need a recent GDB. Examples assume x86-64 Linux.</p>
+<ul>
+<li><a href="https://pwndbg.re/stable/">pwndbg documentation</a></li>
+<li><a href="https://github.com/pwndbg/pwndbg">pwndbg source and built-in tips</a></li>
+<li><a href="https://sourceware.org/gdb/current/onlinedocs/gdb.html/">GDB manual</a></li>
+<li><a href="https://gnu.googlesource.com/binutils-gdb/+/refs/tags/gdb-17-branchpoint/gdb/NEWS">GDB release notes, versions 12 to 17</a></li>
+<li><a href="https://github.com/rr-debugger/rr/wiki/Usage">rr usage</a></li>
+<li><a href="https://robert.ocallahan.org/2016/02/introducing-rr-chaos-mode.html">Robert O'Callahan: rr chaos mode</a></li>
+<li><a href="https://nullprogram.com/blog/2024/01/28/">Chris Wellons: two GDB breakpoint tricks</a></li>
+<li><a href="https://nullprogram.com/blog/2022/06/26/">Chris Wellons: better debugger habits</a></li>
+<li><a href="https://www.brendangregg.com/blog/2016-08-09/gdb-example-ncurses.html">Brendan Gregg: a full GDB session</a></li>
+<li><a href="https://jvns.ca/blog/2021/05/17/how-to-look-at-the-stack-in-gdb/">Julia Evans: looking at the stack</a></li>
+<li><a href="https://undo.io/resources/detecting-deadlocks-c-cplusplus/">Undo: detecting deadlocks</a></li>
+<li><a href="https://johnnysswlab.com/gdb-a-quick-guide-to-make-your-debugging-easier/">Johnny's Software Lab: GDB guide</a></li>
+<li><a href="https://web.cecs.pdx.edu/~dmcgrath/courses/F26/malware/pwndbg_bomb_walkthrough.html">Portland State: pwndbg walkthrough</a></li>
+<li><a href="https://github.com/google/sanitizers/wiki/AddressSanitizerAndDebugger">AddressSanitizer and debuggers</a></li>
+<li><a href="https://valgrind.org/docs/manual/manual-core-adv.html">Valgrind with GDB</a></li>
+<li><a href="https://man7.org/linux/man-pages/man5/core.5.html">core(5) manual page</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/security/Yama.txt">Yama ptrace_scope</a></li>
+<li><a href="https://man7.org/linux/man-pages/man1/strace.1.html">strace(1) manual page</a></li>
+<li><a href="https://man7.org/linux/man-pages/man1/ltrace.1.html">ltrace(1) manual page</a></li>
+<li><a href="https://github.com/bpftrace/bpftrace/blob/master/docs/language.md">bpftrace language</a></li>
+<li><a href="https://sourceware.org/glibc/manual/latest/html_node/Memory-Allocation-Tunables.html">glibc malloc tunables</a></li>
+</ul></div></footer>
+
+<script>
+{
+const R=String.raw, $=i=>document.getElementById(i);
+const esc=s=>s.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const md=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>');
+
+// Colours a snippet without changing its text: k command, m comment, s string, r register or number, f option
+const two=/^(set|info|catch|thread|skip|target|dump|save|layout|sudo|track-heap|track-got|coredumpctl|rr|di|monitor|cymbol|pipe|slab)$/;
+const words=/^(#define|#ifdef|#endif|volatile|int|while|if|for|in|print|python|end|sleep|getenv|asm)$/;
+// Fixed option words of each command, shown in purple like -l and --args
+const opts={handle:/^(no)?(stop|print|pass)$/,set:/^(on|off|parent|child|step|replay|unlimited|enabled|size|file|regs|disasm|code|stack|backtrace|expressions)$/,
+ thread:/^all$/,tui:/^(en|dis)able$/,focus:/^cmd$/,cwatch:/^execute$/,dump:/^memory$/,restore:/^binary$/,monitor:/^(full|reachable|any)$/,
+ b:/^(if|thread)$/,watch:/^if$/,contextoutput:/^true$/,macro:/^expand$/,bt:/^full$/,di:/^ghidra$/,ulimit:/^unlimited$/,
+ strace:/^(trace|inject|error|signal|when|delay_enter)$/,GLIBC_TUNABLES:/^glibc\./};
+const hl=src=>{
+ const prog=/#define|volatile|parse_and_eval|gdb_binary/.test(src);
+ return src.split('\n').map(line=>{
+  let out='',last='',cmd='';
+  const re=/("(?:\\.|[^"\\])*"|'[^']*')|((?:#(?!define|ifdef|endif)|\/\/).*)|(\$[\w]+|\b0x[0-9a-fA-F]+\b|\b\d+\b)|((?<=\s)--?[A-Za-z][\w-]*)|(#?[A-Za-z_][\w\/.-]*)|(\s+)|([^\s])/g;
+  let start=true;
+  for(const m of line.matchAll(re)){
+   const t=m[0];let c='';
+   if(m[6]){out+=t;if(t.length>1&&!prog)start=true;continue}
+   if(m[1])c='s';else if(m[2])c=out.trim()&&!prog?'m x':'m';else if(m[3])c='r';else if(m[4])c='f';
+   else if(m[5]){
+    if(prog)c=words.test(t)?'k':'';
+    else if(start){c='k';last=cmd=t;start=false;out+='<span class="k">'+esc(t)+'</span>';continue}
+    else if(two.test(last))c='k';
+    else if(opts[cmd]?.test(t))c='f';
+   }
+   last='';start=false;
+   out+=c?'<span class="'+c+'">'+esc(t)+'</span>':esc(t);
+  }
+  return out}).join('\n')};
+
+const ctx=[
+['regs','Arguments sit in rdi, rsi, rdx, rcx, r8, r9. Results come back in rax.',R` RDI  7
+ RSI  0x7fffffffdb10 ◂— 0
+ RDX  0x200
+*RIP  0x401312 (handle_client+60) ◂— call recv@plt`],
+['disasm','The call is already decoded, so you can check the arguments before it runs.',R`   0x40130d <handle_client+55>    mov    edi, ebx
+ ► 0x401312 <handle_client+60>    call   recv@plt
+        fd: 7   buf: 0x7fffffffdb10 ◂— 0   n: 0x200   flags: 0
+   0x401317 <handle_client+65>    test   rax, rax`],
+['code','Your source, if you compiled with -g.',R`   41     char buf[512];
+ ► 42     ssize_t n = recv(fd, buf, sizeof buf, 0);
+   43     if (n <= 0) return -1;
+   44     return parse_request(buf, n);`],
+['stack','Each slot is followed through its pointers. Look for text where an address should be.',R`00:0000│ rsi rsp 0x7fffffffdb10 ◂— 0
+01:0008│         0x7fffffffdb18 ◂— 0
+... ↓`],
+['backtrace','How you got here. Use up and down to change frame.',R` ► 0  0x401312 handle_client+60
+   1  0x4013a8 accept_loop+92
+   2  0x401420 main+64`],
+['expressions','Values you pinned with cwatch, refreshed at every stop.',R`1: active_clients = 3
+2: server->state = LISTENING`]];
+let on=new Set(['disasm','code','backtrace']);
+const draw=()=>{
+ $('chips').innerHTML=ctx.map(c=>`<button id="c-${c[0]}" type="button" data-s="${c[0]}" aria-pressed="${on.has(c[0])}">${c[0]}</button>`).join('');
+ const s=ctx.filter(c=>on.has(c[0]));
+ $('cmd').textContent='pwndbg> set context-sections '+(s.map(c=>c[0]).join(' ')||'none');
+ $('pane').innerHTML=s.map(c=>`<h3>${c[0]}</h3><pre>${esc(c[2]).replace(/0x[0-9a-f]+/g,'<span class="r">$&</span>').replace(/^( ► .*)$/gm,'<b>$1</b>')}</pre><p>${esc(c[1])}</p>`).join('');
+};
+$('chips').onclick=e=>{const s=e.target.dataset.s;if(!s)return;on.has(s)?on.delete(s):on.add(s);draw();$('c-'+s).focus()};
+
+const sym=[
+['Segfault','`bt`, then `up` until you reach your own code','Print the pointers in that frame. `xinfo ADDR` tells you what an address belongs to'],
+['A variable changes by itself','`watch -l var`, then `c`','Under rr, `reverse-continue` goes straight to the bad write'],
+['Heap corruption or double free','Rebuild with AddressSanitizer','It names the line. Without a rebuild, use Valgrind or `track-heap enable`'],
+['Stack smashing detected','`bt`, then the frame above `__stack_chk_fail`','That function has the overflow. Check its arrays'],
+['Server hangs','Attach, then `thread apply all bt 8`','Look for lock waits, then find the lock owner'],
+['100% CPU','Attach, `bt`, `c`, `Ctrl+C`, and repeat a few times','The frame that keeps coming back is the loop'],
+['Process dies with no message','Run it, then `p $_exitcode` and `p $_exitsignal`','Suspect SIGPIPE. pwndbg hides it by default'],
+['Crash only in production','Collect a core dump','`thread apply all bt full` on the core'],
+['Bug disappears under GDB','`set disable-randomization off`','GDB turns off address randomization and changes timing. Use rr or a core dump'],
+['Fails one time in a hundred','`rr record -h ./prog`, in a loop','Replay the failing run as often as you like'],
+['Slow leak of file descriptors','`procinfo`','`catch syscall socket accept4 openat close` and compare the pairs'],
+['Value is <optimized out>','`up`, or `info registers`','Rebuild with `-Og -g3`']];
+$('sym').innerHTML=sym.map(r=>'<tr>'+r.map(c=>`<td>${md(c)}</td>`).join('')+'</tr>').join('');
+
+const S=[
+['defaults','Defaults','pwndbg changes GDB in ways that affect servers','These settings suit exploit work. Several of them hide or alter how a server really behaves.',[
+['Forks: it follows the child',R`set follow-fork-mode parent  # stay in the accept loop
+set follow-fork-mode child   # pwndbg default`,'Plain GDB stays with the parent. With pwndbg, the first `fork` takes you into the child and the parent runs on without you.'],
+['Signals: some never reach your program',R`# pause, show a message, give it to the program
+handle SIGPIPE stop print pass
+# no pause, no message, give it to the program
+handle SIGALRM nostop noprint pass
+# pause, show a message, give it to the program
+handle SIGSEGV stop print pass`,'pwndbg withholds SIGPIPE, SIGALRM, SIGBUS and SIGSEGV. So a server that dies from SIGPIPE in production survives here, and `alarm` timeouts never fire.'],
+['Numbers: printed in hex',R`p/d n                # decimal, once
+set output-radix 10  # decimal, always`,'`p n` showing `0x17` means 23. This matters when you compare lock owners and thread IDs.'],
+['Stepping: s enters code without source',R`set step-mode off  # step over libc functions`,'pwndbg turns step-mode on, so `s` stops inside libc functions. Turn it off to step over them.'],
+['Network: symbol downloads are on',R`set debuginfod enabled off  # no symbol downloads`,'pwndbg enables debuginfod. If your system has a server configured, GDB sends it build IDs to fetch symbols. It does not send your program.'],
+['Startup files: trusted everywhere',R`gdb -nx ./prog  # skip all init files and pwndbg`,'pwndbg sets `auto-load safe-path /`, which lets GDB run a `.gdbinit` found in the current folder. Do not start it in a folder you do not trust.']]],
+
+['setup','Setup','Build, start and arrange the screen','',[
+['Compile for debugging',R`# full debug info, no optimization, reliable backtraces
+gcc -g3 -O0 -fno-omit-frame-pointer server.c -o server
+# when you need some optimization
+gcc -g3 -Og ...`,'`-g3` also records macros, so `p MAX_CLIENTS` works.'],
+['See into stripped system libraries',R`# let GDB fetch debug symbols and source for libc, openssl and the rest (GDB 10.1+)
+set debuginfod enabled on
+# or pull one library's symbols by hand, to cache or read offline
+debuginfod-find debuginfo /lib/x86_64-linux-gnu/libc.so.6`,'pwndbg turns this on; plain GDB needs the line. It works once DEBUGINFOD_URLS names a server, which most distros preset (e.g. debuginfod.ubuntu.com or debuginfod.archlinux.org). A crash inside a system library then shows real function names and source instead of ?? at a raw address; downloads cache under ~/.cache/debuginfod_client and need a build-id, which distro binaries carry.'],
+['Start',R`pwndbg --args ./server 8080  # run with arguments
+pwndbg ./server core         # open a core dump
+pwndbg -p PID                # attach to a process`,'Current installs provide a `pwndbg` command. With the older `~/.gdbinit` setup, type `gdb` instead. On Arch: `sudo pacman -S pwndbg`.'],
+['Attach by name',R`attachp server          # find it by name
+attachp --retry server  # wait until it starts`,'Accepts a PID, a name or part of the command line. If it is refused, see ptrace_scope under Servers.'],
+['Pin values on screen',R`cwatch client->state        # show a value
+cwatch execute "info args"  # show a command's output
+cunwatch 1                  # remove number 1`,'Shown in the `expressions` section at every stop.'],
+['Scroll back through stops',R`ctxp                  # previous context
+ctxn                  # next
+ctxsearch 0xdeadbeef  # find text in the history`,'See what a register held three steps ago without running again.'],
+['Full-screen layouts',R`layout pwndbg       # all pwndbg sections
+layout pwndbg_code  # centred on source code
+focus cmd           # arrow keys recall commands again
+tui disable         # back to normal`,'`Ctrl+X` then `A` toggles it. Hold Shift to select text with the mouse.'],
+['Use a second terminal',R`# in terminal 2
+tty
+# in pwndbg: stack goes there, cleared at each stop
+contextoutput stack /dev/pts/3 true
+# program I/O
+set inferior-tty /dev/pts/4`,'Moves one section, or the program\'s own output, out of the way. For tmux, look at splitmind or pwnmux.'],
+['Fuzzy history search',R`# install GEP from github.com/lebr0nli/GEP`,'Adds fzf-style `Ctrl+R` inside GDB. It works alongside pwndbg.'],
+['Find a command',R`pwndbg heap         # pwndbg commands about heap
+apropos watchpoint  # GDB commands
+config context      # every context setting
+tips -a             # show every tip`,'']]],
+
+['stop','Stop','Stop only when it matters','',[
+['Places',R`b server.c:120   # a line
+b handle_client  # a function
+b *0x401312      # an address
+breakrva 0x1312  # offset in a PIE binary
+tbreak main      # once only
+rbreak ^client_  # every matching function`,'Function breakpoints survive edits. Line numbers drift.'],
+['Conditions',R`# only for this client
+b handle if fd == 7
+# only for this name
+b lookup if $_streq(name, "admin")
+# only if close_client is within 5 callers
+b free if $_any_caller_is("close_client", 5)
+# skip breakpoint 2 for 200 hits
+ignore 2 200`,'The caller test is ideal for busy functions reached from everywhere.'],
+['Crash on the Nth call',R`b parse_request   # stop at each call
+ignore 1 1000000  # but skip breakpoint 1 a million times
+run               # until it crashes
+info b            # "already hit 4182 times"
+ignore 1 4181     # skip one less than the count
+run               # stops on the call that crashes`,'Works when the run is repeatable.'],
+['Log instead of stopping',R`# print fd and n at line 120
+dprintf server.c:120,"fd=%d n=%ld\n",fd,n
+# print the whole structure at line 130
+dprintf server.c:130,"%V\n",*client`,'A printf without recompiling. `%V` prints whole structures (GDB 14).'],
+['Run commands at a breakpoint',R`b close_client               # where to act
+commands                     # start the list
+  silent                     # hide the stop message
+  printf "closing %d\n", fd  # print a value
+  bt 3                       # show 3 callers
+  continue                   # do not stop
+end                          # finish the list`,'`silent` must come first. Anything after `continue` is ignored.'],
+['Data changes',R`# stop when this address changes
+watch -l client->len
+# only when it goes above 4096
+watch -l client->len if client->len > 4096
+# reads
+rwatch key
+# reads and writes
+awatch key`,'`-l` watches the address, so it keeps working when the function returns. x86 has 4 hardware slots of up to 8 bytes.'],
+['Kernel boundary',R`# new connections
+catch syscall accept4
+# every write
+catch syscall write
+# last breakpoint: only on fd 7
+condition $bpnum $rdi == 7
+# run to the next write on fd 7
+stepsyscall -c '$rdi==7' write`,'Stops on entry and again on return. Catchpoints need `condition` rather than `if`.'],
+['Branches',R`break-if-taken 0x401330      # stop if it jumps
+break-if-not-taken 0x401330  # stop if it does not`,'Stop only when a jump goes the way you suspect.'],
+['Keep your breakpoints',R`save breakpoints bp.gdb  # write them to a file
+source bp.gdb            # load them again`,'It is a plain text file of commands, so you can edit it.'],
+['Fast breakpoint in a hot loop',R`// stops in the debugger
+#define breakpoint() asm("int3; nop")
+// your own condition
+if (i == 91234 && x < 0) breakpoint();`,'GDB conditions stop the program on every hit, which is slow. This checks at full speed.']]],
+
+['move','Move','Get to the interesting line quickly','',[
+['Basics',R`n          # next line, over calls
+s          # next line, into calls
+ni         # next instruction, over calls
+si         # next instruction, into calls
+finish     # run until this function returns
+until 150  # run on, e.g. past a loop
+c          # continue to the next stop`,'Enter repeats the last command.'],
+['Jump ahead',R`nextcall recv         # next call matching a name
+nextret               # next return
+nextjmp               # next jump
+nextsyscall           # next system call
+xuntil parse_request  # run to a function
+stepuntilasm xor      # next xor instruction`,'`stepret` and `stepsyscall` do the same but follow calls inward.'],
+['Skip helper functions',R`skip function strlen  # one function
+skip -gfile util/*.c  # a whole folder
+info skip             # list the rules`,'`s` no longer enters them. Useful with `foo(bar(x))`.'],
+['Try a fix without rebuilding',R`# change a variable
+set var n = 0
+# leave the function now
+return -1
+# continue from line 150
+jump 150
+# overwrite 2 bytes with do-nothing instructions
+patch $rip 'nop; nop'
+# put it back
+patch-revert $rip`,'Changes only the running process. `jump` does not repair the stack, so stay inside the function.']]],
+
+['inspect','Inspect','Read variables, structures and memory','',[
+['Values',R`p *client                 # the whole structure
+p arr[0]@10               # 10 elements
+p/x flags                 # hexadecimal
+p/t mask                  # binary
+p/c ch                    # character
+p -pretty off -- *client  # on one line (-- ends options)
+info locals               # all local variables
+info args                 # the arguments`,'`@` prints that many elements from a pointer.'],
+['Types and layout',R`ptype /o struct client   # fields, offsets, padding
+dt "struct client" ADDR  # memory shown as a struct
+whatis expr              # type of an expression
+macro expand MIN(a,b)    # what a macro becomes`,'`/o` shows offsets, sizes and padding holes.'],
+['Linked lists',R`plist head next        # follow the next field to the end
+plist head next -f fd  # one field each
+plist head next -c 50  # only the first 50`,'Stops at cycles, so it also exposes a corrupted list.'],
+['Raw memory',R`x/16xb buf         # 16 bytes (b), in hex (x)
+x/8gx $rsp         # 8 values of 8 bytes (g), in hex (x)
+x/s str            # text, up to the zero byte
+x/-8gx $rsp        # the same, but the 8 values before it
+hexdump buf 64     # 64 bytes, in hex and text
+telescope $rsp 20  # 20 slots, following pointers`,'`telescope` follows pointers. Repeat `hexdump` with no arguments to continue.'],
+['What is this address?',R`xinfo ADDR        # stack, heap or code?
+vmmap ADDR        # its memory region
+info symbol ADDR  # which function or variable?
+info line *ADDR   # which source line?
+hi ADDR           # which heap chunk?`,''],
+['Search memory',R`# find text
+search -t string "GET /"
+# who points here?
+search -p ADDR
+# find a 4-byte number
+search -4 0xdeadbeef
+# find an 8-byte 100, remember where
+search -8 100 --save
+# of those, keep the ones now 101
+search -8 101 --next`,'`search -p` on a freed object finds its dangling pointers.'],
+['Use the shell',R`# filter the output
+pipe info functions | grep client
+# last 5 frames
+| bt | tail -5
+# shell: TCP connections and their programs
+!ss -tnp`,'If a pattern with `^` fails, colour codes are in the way: `set disable-colors on`.'],
+['Save and load memory',R`# raw bytes, from buf to buf+n
+dump binary memory req.bin buf buf+n
+# raw bytes, back to buf
+restore req.bin binary buf`,'Capture the request that breaks your parser and replay it later. The address is the load offset.'],
+['Call a function at a stop',R`set unwindonsignal on     # come back here if it crashes
+call dump_client(client)  # one of your own functions
+p add(2, n)               # show what it returns
+# no debug info for libc: state the return type
+call (int)printf("fd=%d\n", fd)
+# show output still waiting in the buffer
+call (int)fflush(0)`,'It really runs, side effects included, so it needs a live process. Other threads run too, unless you `set scheduler-locking on`.']]],
+
+['crash','Crashes','Work back from the wreck','',[
+['After a segfault',R`# where it crashed
+bt
+# go to frame 2
+f 2
+# its variables
+info locals
+# the bad address
+p $_siginfo._sifields._sigfault.si_addr
+# the faulty instruction
+x/i $rip`,'A fault address near 0 means a NULL structure pointer: the number is the field offset, which you can match with `ptype /o`.'],
+['Jumped to address 0',R`x/a $rsp                 # who made the call
+set $rip = *(long*)$rsp  # go back to the caller
+set $rsp = $rsp + 8      # remove the return address
+bt                       # now it is readable`,'A NULL function pointer ruins `bt`. This undoes the call. It needs a live process, not a core.'],
+['Stack is destroyed',R`retaddr            # return addresses left
+telescope $rsp 60  # 60 slots, following pointers
+stack-vis          # frames drawn one by one
+canary             # was the guard overwritten?`,'`retaddr` lists return addresses still on the stack, so you can rebuild the path by hand.'],
+['Measure an overflow',R`cyclic 600  # make 600 bytes to send as input
+cyclic -d   # find the pattern in registers`,'Gives the exact offset that reached a register.'],
+['Turn on core dumps',R`# allow core files of any size
+ulimit -c unlimited
+# where do they go?
+cat /proc/sys/kernel/core_pattern
+# name them by program (%e) and PID (%p)
+sudo sysctl -w kernel.core_pattern=core.%e.%p`,'A pattern starting with `|` hands the dump to a program such as systemd-coredump or apport.'],
+['Open a core dump',R`# recent crashes
+coredumpctl list
+# open the latest one
+coredumpctl debug server
+# save one crash to the file core
+coredumpctl dump PID -o core
+# open that file
+gdb ./server core`,'Use the exact binary that crashed. A rebuild gives wrong lines.'],
+['Snapshot a live process',R`gcore PID       # from the shell
+gcore /tmp/now  # inside GDB`,'The process continues afterwards. It pauses while memory is written, and the file can hold passwords and keys.']]],
+
+['memory','Heap','Find memory bugs','',[
+['AddressSanitizer first',R`# check memory errors and undefined behaviour
+gcc -g -O1 -fno-omit-frame-pointer \
+  -fsanitize=address,undefined server.c -o server
+# abort on errors, skip leak checks, run in GDB
+ASAN_OPTIONS=abort_on_error=1:detect_leaks=0 \
+  gdb --args ./server 8080`,'`abort_on_error` stops in GDB at the fault. Leak checking does not work under a debugger, so run that separately.'],
+['Look inside the heap',R`heap               # all chunks
+bins               # freed chunks
+vis                # coloured map
+malloc-chunk ADDR  # one chunk
+arenas             # heaps used by threads`,'`vis` colours each chunk, so an overwritten size field stands out. glibc only.'],
+['Watch allocations live',R`# report each call and who made it
+track-heap enable --where
+# stop on use after free
+track-heap toggle-break
+# stop tracking
+track-heap disable`,'No rebuild needed, but slow.'],
+['Every malloc and free',R`start  # load the libraries first
+dprintf *malloc,"malloc(%ld)\n",$rdi  # log each size
+dprintf *free,"free(%p)\n",$rdi       # log each pointer`,'The star puts it on the first instruction, where the registers still hold the arguments.'],
+['Valgrind and GDB together',R`# accept GDB, and wait for it at startup
+valgrind --vgdb=yes --vgdb-error=0 ./server
+# in another terminal
+# open the same program
+gdb ./server
+# connect to Valgrind
+target remote | vgdb
+# full details, every kind of block, old ones too
+monitor leak_check full reachable any`,'Ask for a leak report while the server is running.'],
+['Flush out heap bugs with libc',R`# fill new and freed memory with junk bytes
+MALLOC_PERTURB_=69 \
+  GLIBC_TUNABLES=glibc.malloc.tcache_count=0 ./server 8080
+# abort on a double free or a small overflow
+MALLOC_CHECK_=3 ./server 8080
+# the same check on glibc 2.34 and later
+LD_PRELOAD=libc_malloc_debug.so.0 \
+  GLIBC_TUNABLES=glibc.malloc.check=3 ./server 8080`,'No rebuild needed. New memory reads `0xba`, freed memory `0x45`. Without `tcache_count=0`, small freed blocks are not filled.']]],
+
+['time','Time travel','Run backwards from the failure to the cause','',[
+['Record with rr',R`# allow recording, once per boot
+sudo sysctl kernel.perf_event_paranoid=1
+# record a run
+rr record ./server 8080
+# replay it in GDB
+rr replay`,'Every replay is identical, addresses included. rr reports 1.2 to 1.4 times slowdown as typical. It runs on one core and often fails in virtual machines.'],
+['Find who corrupted a value',R`c                     # run to the crash
+watch -l client->len  # stop when this address changes
+reverse-continue      # the write that did it
+bt                    # who did it?`,'The strongest technique here. Always use `-l` in rr.'],
+['Move in reverse',R`reverse-next    # back one line, over calls
+reverse-step    # back one line, into calls
+reverse-finish  # back to the call
+when            # current event number
+run 1520        # restart at that event`,''],
+['Catch rare races',R`# shuffle the threads (-h), repeat until it fails
+while rr record -h ./test; do :; done
+# replay the failure
+rr replay`,'Chaos mode (`-h`) shuffles thread scheduling. The loop stops at the first failure. Delete old traces, as they fill the disk.'],
+['Forking servers',R`rr ps             # list the processes
+rr replay -p PID  # after its exec
+rr replay -f PID  # forked, no exec`,'All processes are in one recording. Pick one to debug.'],
+['Without rr',R`start          # stop at main
+record         # start recording
+c              # run to the crash
+reverse-stepi  # back one instruction`,'GDB\'s own recorder is very slow and rejects some modern instructions. Keep it for short stretches.'],
+['Bookmark a state',R`checkpoint        # save this point
+info checkpoints  # list saved points
+restart 1         # go back to number 1`,'Forks a copy to return to. For single-threaded programs. Files already written are not undone.']]],
+
+['threads','Threads','Untangle threads and deadlocks','',[
+['See everything',R`# list the threads
+info threads
+# 8 frames of each thread
+thread apply all bt 8
+# find threads in worker(), stay silent for others
+thread apply all -s frame function worker
+# GDB 17
+info threads -running`,'Start here for any hang.'],
+['Find who holds a lock',R`thread 3                  # the waiting thread
+up                        # to where the mutex is visible
+p/d mutex.__data.__owner  # the owner's ID
+thread find 9526          # its GDB number (switch to it)
+bt                        # what is it doing?`,'The owner is a kernel thread ID, not a GDB number. `/d` matters because pwndbg prints hex. If two threads own what the other wants, that is the deadlock.'],
+['Freeze the other threads',R`set scheduler-locking step    # only while stepping
+set scheduler-locking on      # always
+set scheduler-locking replay  # GDB default`,'With `on`, a thread waiting for another one will wait forever.'],
+['Force a race',R`set scheduler-locking on  # only one thread runs
+thread 2                  # choose the first thread
+n                         # move one thread into the gap
+thread 3                  # choose the second thread
+c                         # let the other one collide`,'You decide the order, so a rare race becomes repeatable.'],
+['One thread only',R`# only in thread 3
+b worker thread 3
+# only in thread 3, only for job 9
+b worker thread 3 if job->id == 9
+# name the current thread
+thread name db-writer`,''],
+['Let the rest keep running',R`set non-stop on  # before you start or attach
+c -a             # continue all threads
+interrupt -a     # pause all threads`,'Only the thread that hits a breakpoint stops, so other clients stay served.'],
+['Let a tool find the race',R`# build with race checks
+gcc -g -O1 -fsanitize=thread server.c -o server
+# check the locks, no special build needed
+valgrind --tool=helgrind ./server`,'Helgrind also reports inconsistent lock order before it deadlocks.']]],
+
+['servers','Servers','Debug network servers','',[
+['Stay with parent and children',R`set detach-on-fork off    # keep both processes
+set schedule-multiple on  # let both run
+catch fork                # stop at each fork
+info inferiors            # list the processes
+inferior 2                # switch to number 2`,'Without `schedule-multiple`, the process you are not looking at stays frozen.'],
+['Catch a worker early',R`// the debugger will clear this
+volatile int hold = 1;
+// wait for the debugger
+while (getenv("DEBUG_HOLD") && hold) sleep(1);`,'Put it in the worker and set `DEBUG_HOLD`. Then `attachp server`, go `up` to that frame, `set var hold = 0`.'],
+['See the bytes received',R`b server.c:43  # just after recv
+p/d n          # how many bytes
+hexdump buf n  # those n bytes, in hex and text`,'The buffer has no terminating zero, so rely on `n` and not on `x/s`.'],
+['Force a short read',R`b *recv if $edi == 7  # stop as recv starts, only on fd 7
+c                     # wait for it
+set $rdx = 1          # ask for 1 byte only
+c                     # watch how the parser copes`,'recv now returns at most one byte. If your parser breaks, it wrongly assumes whole messages.'],
+['Fake a failure',R`# only for requests above 4096 bytes
+b *malloc if $rdi > 4096
+# wait for one
+c
+# malloc now returns NULL
+return (void*)0`,'Exercises error paths that never run in tests. For network calls: `b *send`, then `return (long)-1`.'],
+['Inspect sockets',R`# open fds and connections
+procinfo
+# the client's address
+p *(struct sockaddr_in*)&addr
+# last error by name
+errno
+# shell: TCP connections and their programs
+!ss -tnp`,'Ports are in network byte order.'],
+['Redirect a live descriptor',R`hijack-fd 2 /tmp/server.err  # stderr to a file
+hijack-fd 1 /dev/null        # stdout to nowhere`,'Recover the error log of a server started without one. It also accepts sockets.'],
+['Attach is refused',R`# see the current level
+cat /proc/sys/kernel/yama/ptrace_scope
+# allow it for now
+sudo sysctl kernel.yama.ptrace_scope=0`,'1 allows only child processes, 2 only root, and 3 blocks attaching until reboot. Set it back to 1 when finished.'],
+['Look at production without lingering',R`# no init files, save all stacks, then detach
+sudo gdb -nx -p PID -batch \
+  -ex "set pagination off" \
+  -ex "thread apply all bt" > stacks.txt`,'Stops the server only briefly. `-nx` skips pwndbg, so it loads faster.'],
+['Remote machine',R`# start it over SSH and talk through the pipe
+target remote | ssh -T host gdbserver - ./server 8080
+
+# on the server: attach to PID, local only, one connection
+gdbserver --once localhost:1234 --attach PID
+# on your machine: forward port 1234
+ssh -L 1234:localhost:1234 host
+# in GDB: connect
+target remote :1234`,'gdbserver has no password. Anyone who connects can run code as you, so keep it on localhost behind SSH.'],
+['Where is a hung process stuck?',R`# state D means stuck inside the kernel
+grep -E 'State|ctxt' /proc/PID/status
+# the kernel function it waits in
+cat /proc/PID/wchan
+# system call number and arguments
+sudo cat /proc/PID/syscall
+# the whole kernel stack
+sudo cat /proc/PID/stack`,'In state D, GDB and strace can hang too, so read these first. Rising `ctxt` counts mean it still runs. Threads are under `/proc/PID/task`.']]],
+
+['trace','Trace','Watch the calls a program makes','',[
+['See every system call',R`# with forks (-f), clock (-tt) and time taken (-T)
+strace -f -tt -T ./server 8080
+# attach to every thread of a running server
+strace -f -p PID
+# only network calls, with addresses (-yy)
+strace -f -yy -e trace=%network -p PID
+# only totals per call, shown at the end
+strace -f -c ./server 8080`,'Without `-f` you see only the parent. `-k` adds a backtrace to each call, and `-o FILE` saves the log.'],
+['Make a system call fail',R`# every write fails: disk full
+strace -f -e inject=write:error=ENOSPC ./server 8080
+# accept fails from the 3rd call on
+strace -f -e inject=accept4:error=ECONNABORTED:when=3+ \
+  ./server 8080
+# SIGTERM arrives while it waits for a client
+strace -f -e inject=accept4:signal=SIGTERM ./server 8080
+# each recv starts 100000 microseconds late
+strace -f -e inject=recvfrom:delay_enter=100000 \
+  ./server 8080`,'With `error=`, the real call never runs. `retval=` fakes a success instead. `when=` counts separately in each thread.'],
+['Trace library calls',R`ltrace -f ./server 8080     # library calls, with forks
+ltrace -f -S ./server 8080  # system calls as well
+ltrace -p PID               # attach to a process
+# only these functions
+ltrace -f -e malloc+free ./server 8080`,'Shows arguments and results. If it prints nothing, as with static binaries, use strace or a `uprobe`.'],
+['Trace without stopping',R`# list the functions you can probe
+sudo bpftrace -l 'uprobe:./server:*parse*'
+# count the calls, shown on Ctrl+C
+sudo bpftrace -e '
+  uprobe:./server:parse_request { @calls = count(); }'
+# print the first argument of each call
+sudo bpftrace -e '
+  uprobe:./server:handle_client { printf("%d\n", arg0); }'
+# histogram of the time taken, in nanoseconds
+sudo bpftrace -e '
+  uprobe:./server:handle_client { @t[tid] = nsecs; }
+  uretprobe:./server:handle_client /@t[tid]/ {
+    @ns = hist(nsecs - @t[tid]); delete(@t[tid]); }'`,'Works on a server that is already running, if it is not stripped. Each hit costs a little, so avoid very hot functions.']]],
+
+['asm','Low level','Work without source','',[
+['Calling convention',R`# C function
+call:     rdi rsi rdx rcx r8 r9   result rax
+# kernel system call
+syscall:  rdi rsi rdx r10 r8 r9   number rax`,'A raw system call returns `-errno` when it fails.'],
+['Read the code',R`nearpc -f            # whole function
+disassemble /s main  # source and asm mixed
+dumpargs             # arguments of this call
+set emulate off      # faster stepping`,'pwndbg emulates ahead to show which branch will be taken.'],
+['Stripped binary',R`checksec             # protections in use
+entry                # stop at the entry point
+piebase              # where it is loaded
+breakrva 0x1312      # stop at an offset
+p/x $rebase(0x1312)  # offset to real address`,'Copy offsets from your disassembler and let pwndbg add the base.'],
+['Bring your own types',R`cymbol file ./structs.h  # load your structures
+p *(struct client*)$rdi  # first argument as a struct
+comm "length check"      # note on this instruction`,'Structures work even when the binary has no debug info.'],
+['Decompiled code in the context',R`di install ghidra  # or ida, binja, angr
+di connect         # connect to it
+di sync            # import its names`,'In the decompiler, press `Ctrl+Shift+D` before `di connect`. After syncing, decompiled names work in expressions.'],
+['Imports',R`got               # where the calls go
+plt               # the call stubs
+track-got enable  # start recording calls
+track-got info    # show them`,'Shows where each library call really goes.'],
+['Ship stripped, keep the symbols',R`# save the symbols
+objcopy --only-keep-debug server server.debug
+# remove only the debug info
+strip -g server
+# link the two files
+objcopy --add-gnu-debuglink=server.debug server`,'Keep `server.debug` for each release. Production cores then have full names and lines.']]],
+
+['extras','pwndbg extras','pwndbg tools for memory layout and exploitation','',[
+['Address helpers',R`p/x $base("libc")            # start of libc
+p/x $rebase(0x1312)          # offset to real address
+p $environ("PATH")           # environment variable
+tele '$base("libc")+0x1337'  # libc plus an offset`,'Inside a pwndbg command, put the whole expression in single quotes.'],
+['Pointers between regions',R`# stack pointers into libc
+p2p stack libc
+# stack pointers into the heap
+p2p stack heap
+# path from the stack to libc
+leakfind $rsp --page_name=libc
+# pointers in the next 0x100 (256) bytes
+probeleak $rsp 0x100`,'Shows which leaked value would reveal where a library is loaded.'],
+['Reuse existing code',R`rop --grep "pop rdi"  # find an instruction sequence
+onegadget             # one-jump shells in libc
+got -r                # include read-only entries`,'`rop` searches what is loaded in the live process, not just the file on disk.'],
+['Heap state in detail',R`tcachebins            # recently freed, per thread
+unsortedbin           # freed, not sorted yet
+malloc-chunk -f ADDR  # treat as a fake chunk
+find-fake-fast ADDR   # possible fake chunks nearby`,''],
+['Change memory permissions',R`# executable maps
+vmmap -x
+# make 0x1000 bytes readable and writable
+mprotect ADDR 0x1000 PROT_READ|PROT_WRITE
+# assembly to bytes
+asm "xor eax, eax; ret"`,'`mprotect` runs the real system call inside the process.'],
+['With pwntools',R`# use pwndbg
+context.gdb_binary = "pwndbg"
+# open it in a tmux pane
+context.terminal = ["tmux", "splitw", "-h"]
+# start, break, continue
+p = gdb.debug("./server", "b handle_client\nc")`,'Python code. Opens pwndbg in a tmux pane while your script talks to the program.'],
+['Linux kernel in QEMU',R`target remote :1234  # connect to QEMU
+kbase                # where the kernel is loaded
+ktask                # kernel tasks
+slab list            # object caches
+kdmesg               # kernel log`,'Start QEMU with `-s -S`. pwndbg also has kernel config, module, page table and BPF commands.'],
+['Ask an AI model',R`# ask about the current code
+ai what does this function do?
+# include a command's output
+ai -c "info locals" which value is wrong?`,'Needs an API key. It sends registers, code and stack to the provider, so do not use it on confidential programs.'],
+
+['Run a challenge with its own libc',R`# auto: find libc and ld, patch a copy, write a script
+pwninit
+# or by hand: point it at the given loader and libc
+patchelf --set-interpreter ./ld-linux-x86-64.so.2 \
+  --set-rpath . ./chall
+# check it worked
+ldd ./chall`,'A challenge\'s libc rarely matches yours, so its addresses differ. `pwninit` also fetches the matching debug symbols. Patch a copy, keep the original.'],
+
+['system() crashes in do_system',R`p $rsp & 0xf  # must be 0 at a call; 8 is misaligned
+x/i $rip      # a movaps/movdqa into [rsp] faults`,'The ABI wants RSP 16-byte aligned at each call; `system` uses SSE stores that fault otherwise. Add one bare `ret` gadget before it to shift RSP by 8.'],
+
+['Find a format-string offset',R`# send a marker and %p directives; read them back
+echo 'AAAAAAAA %p %p %p %p %p %p' | ./vuln
+# then read the slot that printed the marker
+echo 'AAAAAAAA %N$p' | ./vuln`,'The marker `AAAAAAAA` is eight `0x41` bytes, so it reads back as `0x4141414141414141`. The `%p` printing it is at offset N; `fmtstr_payload` builds the write.'],
+
+['Read a sandbox, build a sigreturn frame',R`# dump the seccomp filter (this runs the binary)
+seccomp-tools dump -c ./chall
+# or parse a filter already in memory
+parse-seccomp ADDR
+# show a sigreturn frame (SROP) on the stack
+sigreturn ADDR`,'`seccomp-tools dump` lists the allowed syscalls, so you know if `execve` is blocked and you must read the flag with open, read and write instead.']]],
+
+['automate','Automate','Make the next session shorter','',[
+['A server-friendly ~/.gdbinit',R`# below the "source .../gdbinit.py" line, if you have one
+# stay in the server after a fork
+set follow-fork-mode parent
+# step over libc functions
+set step-mode off
+# print decimal numbers
+set output-radix 10
+# no symbol downloads
+set debuginfod enabled off
+# keep all your history
+set history size unlimited
+# no pause, no message, give it to the program
+handle SIGALRM nostop noprint pass
+# no pause, show a message, give it to the program
+handle SIGPIPE nostop print pass
+# only when pwndbg is loaded
+if ! $_isvoid($pwndbg_plugin_enabled)
+  # sections to show
+  set context-sections regs disasm code backtrace expressions
+  # more source lines
+  set context-code-lines 20
+  # no tip at startup
+  set show-tips off
+end`,'The order matters: pwndbg applies its own values when it loads.'],
+['Your own command',R`define client  # name of the command
+  p *(struct client*)$arg0                 # the structure
+  hexdump ((struct client*)$arg0)->buf 64  # its buffer
+end                                        # finish it`,'Then type `client ptr`.'],
+['Script a whole run',R`# run, show the backtrace, then quit
+gdb -batch -ex run -ex bt --args ./server 8080
+# run the commands in session.gdb first
+gdb -x session.gdb --args ./server 8080`,'Good for getting a backtrace out of a CI job.'],
+['Python inside GDB',R`# start Python
+python
+# first list element
+c = gdb.parse_and_eval("clients")
+# until the end of the list
+while c:
+    # print two fields
+    print(int(c["fd"]), c["state"].format_string())
+    # go to the next one
+    c = c["next"]
+# finish and run it
+end`,'For questions such as "which clients are stuck?", also on a core dump.'],
+['Asserts that stop in place',R`// debug builds only
+#ifdef DEBUG
+// stop on the failing line
+#define assert(c) while (!(c)) __builtin_trap()
+#endif`,'You land on the failing line instead of several libc frames deep.'],
+['Keep one session open',R`!make  # rebuild
+run    # reloads the new binary
+kill   # stop the program`,'Breakpoints and arguments survive the rebuild.'],
+['Log the session',R`set logging file session.txt  # choose the file
+set logging enabled on        # start writing`,'GDB 12 and later. It appends by default.']]]
+];
+$('links').innerHTML='<a href="#symptoms">Symptoms</a>'+S.map(s=>`<a href="#${s[0]}">${s[1]}</a>`).join('');
+$('main').innerHTML=S.map(s=>`<section id="${s[0]}" class="band"><div class="in"><div class="head"><h2>${md(s[2])}</h2>${s[3]?`<p>${md(s[3])}</p>`:''}</div><div class="grid">${s[4].map(t=>`<article class="t"><header><h3>${md(t[0])}</h3><button type="button" aria-label="Copy: ${esc(t[0])}">Copy</button></header><pre tabindex="0"><code>${hl(t[1])}</code></pre>${t[2]?`<p>${md(t[2])}</p>`:''}</article>`).join('')}</div></div></section>`).join('');
+
+// GDB rejects a comment after a command, so copied text leaves those out
+const plain=s=>/#define|volatile/.test(s)?s:s.split('\n').map(l=>/^\s*#/.test(l)?l:l.replace(/\s+# .*$/,'')).filter(l=>s.includes('gdbinit.py')||!/^\s*# /.test(l)).join('\n');
+$('main').onclick=async e=>{const b=e.target.closest('.t button');if(!b)return;const p=b.closest('.t').querySelector('pre');
+ try{await navigator.clipboard.writeText(plain(p.textContent));b.textContent='Copied'}
+ catch{getSelection().selectAllChildren(p);b.textContent='Selected'}
+ setTimeout(()=>b.textContent='Copy',1500)};
+
+// Hover explanations: command: [what it does, when to use it]
+const tips={
+"set follow-fork-mode":["Chooses which process GDB follows after a fork.","parent to stay in the accept loop, child to debug the worker."],
+"handle":["Decides what GDB does when a signal arrives: stop or not, print or not, pass it to the program or not.","When a signal interrupts you too often, or never reaches your program."],
+"p":["Prints the value of any C expression. Short for print.","To check a variable, a field or a calculation."],
+"p/d":["Prints a value in decimal.","When pwndbg shows hex and you want a normal number."],
+"p/x":["Prints a value in hexadecimal.","For addresses, flags and raw bytes."],
+"p/t":["Prints a value in binary.","To see which bits of a mask are set."],
+"p/c":["Prints a value as a character.","To read a single byte of text."],
+"set output-radix":["Sets the default number base for printed values.","Set 10 to undo pwndbg's hex default."],
+"set step-mode":["Decides whether s enters functions that have no source lines.","Turn it off to step over libc functions."],
+"set debuginfod":["Turns automatic download of debug symbols on or off.","Turn it off to stay offline or to start faster."],
+"gdb":["Starts the GNU debugger.","To run a program, attach to one, or open a core dump."],
+"gcc":["Compiles C code.","Add -g3 so the debugger can show source, variables and macros."],
+"pwndbg":["Starts GDB with pwndbg loaded. Typed inside pwndbg, it lists or searches its commands.","To start a session, or to find a command by keyword."],
+"attachp":["Attaches to a running process by name, PID or part of its command line.","When the server is already running."],
+"cwatch":["Pins an expression or a command's output to the context screen.","To see a value at every stop without printing it again."],
+"cwatch execute":["Runs a GDB command at every stop and shows its output in the context.","For a view you need all the time, such as info args."],
+"cunwatch":["Removes a pinned expression by its number.","When you no longer need it on screen."],
+"ctxp":["Shows the previous context screen again.","To look back at earlier registers or code without scrolling."],
+"ctxn":["Moves forward to the next saved context screen.","After going back with ctxp."],
+"ctxsearch":["Searches the saved context screens for text.","To find when a value first appeared."],
+"layout pwndbg":["Opens a full-screen view with pwndbg's sections in fixed windows.","When you want panels that stay in place."],
+"layout pwndbg_code":["A full-screen pwndbg view centred on source code.","When you debug mostly from C source."],
+"focus":["Chooses which full-screen window receives the arrow keys.","focus cmd gives you command history back."],
+"tui":["Controls GDB's full-screen mode.","tui disable returns to the normal prompt."],
+"tty":["Shell command that prints the current terminal's device name.","To get the path you need for sending output there."],
+"contextoutput":["Sends one context section to another terminal or file.","To spread the view over several windows."],
+"set inferior-tty":["Gives the debugged program its own terminal for input and output.","When its output mixes with the debugger's."],
+"apropos":["Searches GDB's help for a word.","When you know the topic but not the command."],
+"config":["Lists pwndbg settings, with their current and default values.","To find what you can customise."],
+"tips":["Shows a pwndbg tip. With -a it shows all of them.","To discover features."],
+"b":["Sets a breakpoint: the program stops when it gets there. Short for break.","To stop at a line, function or address."],
+"breakrva":["Sets a breakpoint at an offset from the start of the binary.","For PIE binaries, with offsets copied from a disassembler."],
+"tbreak":["A breakpoint that deletes itself after the first stop.","When you need to stop there only once."],
+"rbreak":["Sets a breakpoint on every function whose name matches a pattern.","When you do not know which function runs."],
+"ignore":["Skips a breakpoint a given number of times.","To reach the 500th loop pass, or to count hits."],
+"run":["Starts the program from the beginning. It remembers the last arguments.","To start or to try again."],
+"info b":["Lists breakpoints, watchpoints and how often each was hit.","To find a number to delete, or to check a hit count."],
+"dprintf":["Prints a message whenever a line is reached, without stopping.","To add logging without recompiling."],
+"commands":["Attaches a list of commands to a breakpoint. Finish the list with end.","To print and continue automatically."],
+"silent":["Hides the usual stop message of a breakpoint. It must come first in the list.","For clean logs from breakpoint commands."],
+"printf":["Prints formatted text inside GDB, like C's printf.","In breakpoint commands and scripts."],
+"bt":["Shows the backtrace: the chain of calls that led here. A number limits its length.","The first command after any crash or stop."],
+"bt full":["The backtrace plus the local variables of every frame.","To collect as much as possible from a crash."],
+"continue":["Resumes the program until the next stop.","When you have finished looking."],
+"c":["Resumes the program until the next stop. Short for continue.","When you have finished looking."],
+"end":["Closes a block of commands, a condition or a script.","After commands, define, if or python."],
+"watch":["Stops when a value changes. With -l it watches the memory address itself.","To find what modifies or corrupts a variable."],
+"rwatch":["Stops when a value is read.","To find who uses a piece of data."],
+"awatch":["Stops when a value is read or written.","To see every access to it."],
+"catch syscall":["Stops when the program makes a system call, and again when it returns.","To see where files, sockets or writes come from."],
+"catch fork":["Stops when the program forks.","To choose which process to follow at that moment."],
+"condition":["Adds or changes the condition on an existing breakpoint.","To filter a breakpoint or catchpoint you already have."],
+"stepsyscall":["Runs until the next system call, going into functions. It can wait for a specific one.","To reach the exact write or read you care about."],
+"break-if-taken":["Stops at a jump only when the jump is taken.","To catch the rare path of an if."],
+"break-if-not-taken":["Stops at a jump only when it is not taken.","To catch the case where a check falls through."],
+"save breakpoints":["Writes all your breakpoints to a file.","To reuse them in another session."],
+"source":["Runs GDB commands from a file.","To reload breakpoints or a script."],
+"#define":["C preprocessor: gives a name to a piece of code or a value.","Here, to create a debugging helper."],
+"#ifdef":["C preprocessor: compiles the following code only if a name is defined.","To keep debug code out of release builds."],
+"#endif":["C preprocessor: ends the #ifdef block.","Always paired with #ifdef."],
+"asm":["Handles assembly. In C it inserts instructions, and in pwndbg it turns assembly into bytes.","For a built-in breakpoint, or to build machine code."],
+"if":["Runs the next part only when a condition is true.","Used in C, in GDB scripts and after a breakpoint."],
+"while":["Repeats as long as a condition is true.","Used here to wait, to loop over a list, or to retry a test."],
+"n":["Runs one source line and steps over function calls. Short for next.","To move through a function without going deeper."],
+"s":["Runs one source line and enters function calls. Short for step.","When the bug may be inside the called function."],
+"ni":["Runs one machine instruction and steps over calls.","When reading assembly."],
+"si":["Runs one machine instruction and enters calls.","To follow a call at assembly level."],
+"finish":["Runs until the current function returns, then shows its return value.","When you have seen enough of this function."],
+"until":["Runs until a later line, without going backwards in a loop.","To get out of a loop."],
+"nextcall":["Runs to the next call instruction. You can give a name to match.","To skip the arithmetic between calls."],
+"nextret":["Runs to the function's return instruction.","To check the result in rax before leaving."],
+"nextjmp":["Runs to the next jump instruction.","To follow branches in assembly."],
+"nextsyscall":["Runs to the next system call instruction without following branches.","To see when the program talks to the kernel."],
+"stepret":["Steps until a return instruction, going into called functions.","To find the next return anywhere."],
+"xuntil":["Runs until an address or function, like a one-time breakpoint.","For a quick jump ahead."],
+"stepuntilasm":["Steps until a given assembly instruction is reached.","To stop at the next xor or call rax, for example."],
+"skip function":["Tells s never to enter this function.","For small helpers you trust."],
+"skip":["Tells s which functions or files never to enter.","To avoid whole utility files."],
+"info skip":["Lists the active skip rules.","To see why s ignores a function."],
+"set var":["Changes a variable in the running program.","To test a fix or force a branch."],
+"set":["Changes a setting, a register or a GDB variable.","To adjust the debugger or the program's state."],
+"return":["Leaves the current function at once, with the value you choose.","To simulate a failure or skip broken code."],
+"jump":["Continues from another line without running what is between.","To repeat or skip lines in the same function."],
+"patch":["Replaces instructions in memory with the ones you give.","To disable a call or check without rebuilding."],
+"patch-revert":["Puts back the original instructions.","To undo a patch."],
+"info locals":["Shows all local variables of the current frame.","To see a function's state at a glance."],
+"info args":["Shows the arguments of the current function.","To check what the caller passed."],
+"info registers":["Shows the CPU registers.","When a variable is optimized out, or in assembly."],
+"info symbol":["Tells which function or variable an address belongs to.","To identify a code or data pointer."],
+"info line":["Shows which source line an address comes from.","To turn a logged address into a line number."],
+"info threads":["Lists the threads and where each one is stopped.","To choose a thread to inspect."],
+"info checkpoints":["Lists saved checkpoints.","To find the number to restart."],
+"info inferiors":["Lists the processes GDB is controlling.","After a fork, to choose one."],
+"info":["Shows information about the program. info functions lists its functions.","To explore symbols, files and state."],
+"ptype":["Shows the full definition of a type. With /o it adds offsets, sizes and padding.","To match a memory offset to a field."],
+"dt":["Shows a structure's fields, with values if you give an address.","To read raw memory as a structure."],
+"whatis":["Shows the type of an expression.","To check if it is a pointer, array or integer."],
+"macro":["Expands C macros. Needs a build with -g3.","To see what a macro really becomes."],
+"plist":["Walks a linked list and prints each element.","To read a list or find where it is broken."],
+"x/16xb":["Shows 16 bytes in hex.","To look at a raw buffer."],
+"x/8gx":["Shows eight 8-byte values in hex.","To read the stack or a table of pointers."],
+"x/-8gx":["Shows the eight 8-byte values located before the address.","To see what sits just before a buffer."],
+"x/s":["Shows memory as a C string, up to the zero byte.","To read text."],
+"x/i":["Shows the instruction at an address.","To see exactly what crashed."],
+"x/a":["Shows a value as an address, with its symbol name.","To identify a return address."],
+"hexdump":["Shows memory in hex and as text side by side.","To inspect requests and binary data."],
+"telescope":["Shows memory slot by slot and follows every pointer.","To understand a stack or structure quickly."],
+"tele":["Short for telescope: shows memory and follows pointers.","To understand a stack or structure quickly."],
+"xinfo":["Tells which region an address is in, and its offset there.","To know if a pointer is stack, heap, code or invalid."],
+"vmmap":["Lists memory regions with their permissions.","To find the heap, the stack or a library."],
+"hi":["Checks if an address is in a heap chunk and shows that chunk.","To know which allocation a pointer belongs to."],
+"search":["Searches the program's memory for text, numbers or pointers.","To find data, or who points to an object."],
+"pipe":["Sends a GDB command's output to a shell program.","To filter long output with grep."],
+"dump binary":["Saves a range of memory to a file.","To capture the input that triggers a bug."],
+"restore":["Loads a file back into memory.","To replay captured data."],
+"f":["Selects a frame of the backtrace by number. Short for frame.","To see the variables of a caller."],
+"up":["Moves to the caller's frame.","To see who called this function, and with what."],
+"retaddr":["Lists the return addresses found on the stack.","When bt is broken."],
+"stack-vis":["Draws the stack with each frame marked.","To see which frame was overwritten."],
+"canary":["Shows the stack protection value and where it is on the stack.","When you see stack smashing detected."],
+"cyclic":["Creates a pattern without repeats, and finds a position in it.","To measure how far an overflow reaches."],
+"ulimit":["Shell command that sets resource limits. -c is the size of core dumps.","If crashes leave no core file."],
+"cat":["Shell command that prints a file.","Here, to read a kernel setting or the state of a process."],
+"sudo":["Runs a command as administrator.","When permissions block you."],
+"sysctl":["Reads or changes a kernel setting until reboot.","Here, for core dumps, tracing or attaching."],
+"sudo pacman":["Installs or updates packages on Arch Linux.","To install pwndbg."],
+"coredumpctl list":["Lists crashes stored by systemd.","To find a recent crash."],
+"coredumpctl debug":["Opens a stored crash in the debugger.","To investigate it right away."],
+"coredumpctl dump":["Extracts the core file of a stored crash.","To copy it to another machine."],
+"gcore":["Saves the state of a live process to a core file, without ending it.","To study a stuck server later."],
+"ASAN_OPTIONS":["Environment variable with options for AddressSanitizer.","To make it stop in GDB on an error."],
+"heap":["Lists the chunks on the heap.","To see allocations and damaged sizes."],
+"bins":["Shows the lists of freed chunks.","To check for a corrupted free list."],
+"vis":["Draws heap chunks in colour. Short for vis-heap-chunks.","To spot an overflow from one chunk into the next."],
+"malloc-chunk":["Shows the header of one heap chunk.","To check a chunk's size and flags."],
+"arenas":["Lists malloc's separate heaps. Threads can have their own.","When a multithreaded program has several heaps."],
+"track-heap enable":["Reports each malloc and free as it happens.","To hunt a use after free without rebuilding."],
+"track-heap toggle-break":["Switches stopping on a suspected use after free on or off.","To stop at the exact access."],
+"track-heap disable":["Stops heap tracking.","To get normal speed back."],
+"start":["Runs the program and stops at the beginning of main.","So libraries are loaded before you set breakpoints."],
+"valgrind":["Runs a program in a checker that finds memory and thread errors.","When you cannot rebuild with a sanitizer."],
+"target remote":["Connects GDB to another debug server.","For another machine, Valgrind or QEMU."],
+"monitor leak_check":["Asks Valgrind for a leak report now.","To check leaks while the server runs."],
+"rr record":["Records a run so it can be replayed exactly.","For rare bugs and memory corruption."],
+"rr replay":["Opens a recording in GDB, where you can also go backwards.","After recording a failure."],
+"rr ps":["Lists the processes in a recording.","To find which PID to replay."],
+"reverse-continue":["Runs backwards to the previous stop.","With watch -l, to find the write that broke a value."],
+"reverse-next":["Goes back one source line, over calls.","When you stepped too far."],
+"reverse-step":["Goes back one source line, into calls.","To re-enter a function that just returned."],
+"reverse-finish":["Goes back to where the current function was called.","To check the arguments at the call."],
+"reverse-stepi":["Goes back one machine instruction.","To see the state just before a crash."],
+"when":["In rr, shows the current event number.","To note a point and return to it."],
+"record":["Starts GDB's own recording. Slow.","To go backwards over a short piece of code without rr."],
+"checkpoint":["Saves the program's current state.","Before a risky step you may want to repeat."],
+"restart":["Returns to a saved checkpoint.","To try again from that point."],
+"thread":["Switches to another thread by its GDB number.","To inspect what it is doing."],
+"thread apply":["Runs a command in several threads. all means every thread.","thread apply all bt is the first step for a hang."],
+"thread find":["Finds a thread by name or system ID.","To turn a lock owner's ID into a GDB thread."],
+"thread name":["Gives the current thread a name.","To recognise it in the list."],
+"set scheduler-locking":["Decides if other threads run while you step or continue.","To stay in one thread, or to control a race."],
+"set non-stop":["Lets the other threads keep running when one stops.","To keep a server responsive while you debug."],
+"interrupt":["Pauses the running program. -a means all threads.","In non-stop mode."],
+"set detach-on-fork":["Decides whether GDB lets go of the other process after a fork.","Turn it off to keep both parent and child."],
+"set schedule-multiple":["Lets all controlled processes run together.","When parent and child must both make progress."],
+"inferior":["Switches to another controlled process.","To move between parent and child."],
+"volatile int":["C: an integer the compiler must reread from memory each time.","So the loop notices when the debugger changes it."],
+"getenv":["C function that reads an environment variable.","Here, to switch the wait on only when you want it."],
+"sleep":["C function that waits a number of seconds.","Here, it gives you time to attach."],
+"procinfo":["Shows the process details: PID, user, open files and connections.","To find a leaked file descriptor or a socket."],
+"errno":["Shows the name of the last C library error, or of a number you give.","After a call returned -1."],
+"hijack-fd":["Points an open file descriptor to another file or socket.","To recover output that was going nowhere."],
+"gdbserver":["A small program that lets GDB control a process from another machine.","When the server runs elsewhere."],
+"ssh":["Opens a secure connection. -L forwards a port through it.","To reach gdbserver safely."],
+"call":["The registers that hold a function's arguments.","To read arguments at the start of a function."],
+"rdi":["Register holding the first argument of a function or system call.","Print $rdi when you stop on entry."],
+"result":["Where the return value is found.","Print $rax after the function returns."],
+"syscall":["The registers that hold a system call's arguments.","The fourth one is r10, not rcx."],
+"number":["The register that selects which system call to make.","Before the call it is in rax."],
+"nearpc":["Shows assembly around the current instruction. -f shows the whole function.","To see more code than the context does."],
+"disassemble":["Shows a function's assembly. /s adds the source.","To see how the compiler translated a line."],
+"dumpargs":["Shows the arguments of the call you are about to make.","When you are stopped on a call instruction."],
+"set emulate":["Turns pwndbg's prediction of the next instructions on or off.","Turn it off if stepping feels slow."],
+"checksec":["Shows the binary's protections, such as PIE, NX and canary.","First look at an unknown binary."],
+"entry":["Starts the program and stops at its very first own instruction.","For stripped binaries, where main has no name."],
+"piebase":["Shows where the binary is loaded, plus an offset if you give one.","To convert offsets to real addresses."],
+"cymbol file":["Loads C structures from a header file into GDB.","When the binary has no type information."],
+"comm":["Adds a comment to an instruction in the assembly view.","To keep notes while reversing."],
+"di install":["Installs the pwndbg plugin into your decompiler.","Once, before the first connection."],
+"di connect":["Connects pwndbg to your running decompiler.","To see decompiled code while stepping."],
+"di sync":["Imports names from the decompiler.","After renaming functions or variables there."],
+"got":["Shows where imported library functions point.","To check or debug calls into libraries."],
+"plt":["Lists the small stubs used to call library functions.","To see what a binary imports."],
+"track-got enable":["Starts recording calls made through the GOT.","To see which library functions are used."],
+"track-got info":["Shows the recorded library calls.","After track-got enable."],
+"objcopy":["Copies a binary while changing its parts.","To separate debug symbols from the program."],
+"strip":["Removes symbols from a binary. -g removes only debug info.","To ship a smaller file."],
+"p2p":["Finds pointers in one memory region that lead to another.","To see what a leak could reveal."],
+"leakfind":["Follows pointers from an address to reach a chosen region.","To find a chain to a library address."],
+"probeleak":["Lists the pointers in a block of memory.","To see what a leaked buffer would contain."],
+"rop":["Finds short instruction sequences ending in ret.","For return-oriented programming in CTFs."],
+"onegadget":["Finds single places in libc that start a shell.","For CTFs, after you control a jump."],
+"tcachebins":["Shows the per-thread lists of freed chunks.","To debug recent frees of small blocks."],
+"unsortedbin":["Shows the list of freed chunks not sorted yet.","To check larger, recent frees."],
+"find-fake-fast":["Finds places near an address that could pass as a heap chunk.","For heap exercises in CTFs."],
+"mprotect":["Changes the permissions of a memory region in the process.","To make a page writable or read-only for a test."],
+"target":["Connects GDB to a program, core or remote server.","To choose what you debug."],
+"kbase":["Finds where the Linux kernel is loaded.","First step in kernel debugging."],
+"ktask":["Lists the kernel's tasks.","To find a process inside the kernel."],
+"slab list":["Lists the kernel's object caches.","To study kernel memory allocation."],
+"kdmesg":["Shows the kernel log from memory.","To read messages when the system is stopped."],
+"ai":["Sends your question and the debugging context to an AI provider.","For a quick explanation of non-confidential code."],
+"set history":["Controls GDB's saved command history.","To keep commands between sessions."],
+"set context-sections":["Chooses which sections pwndbg shows, and in what order.","To show only code, assembly or registers."],
+"set context-code-lines":["Sets how many source lines the context shows.","To see more of the function."],
+"set show-tips":["Turns the tip at startup on or off.","For a quieter start."],
+"set disable-colors":["Turns pwndbg's colours off or on.","Before filtering output with grep."],
+"set disable-randomization":["Decides if GDB fixes memory addresses between runs.","Turn it off if a bug vanishes under GDB."],
+"set logging":["Saves GDB's output to a file.","To keep a record of the session."],
+"define":["Creates your own GDB command.","For steps you repeat often."],
+"python":["Runs Python code inside GDB. Finish with end.","To walk complex data or automate checks."],
+"print":["Shows a value. In GDB, p is the short form.","In scripts, to output results."],
+"int":["Converts a value to an integer.","Python: to use a GDB value as a number."],
+"kill":["Ends the program but keeps GDB open.","Before rebuilding, or to start fresh."],
+"fork":["System call that creates a copy of the process.","Servers use it to give each client a process."],
+"alarm":["C function that sends SIGALRM after some seconds.","Programs use it for timeouts."],
+"0x17":["The number 23 written in hexadecimal.","0x always means hexadecimal."],
+"auto-load safe-path /":["Setting that lists the folders whose scripts GDB may run. / means everywhere.","Restrict it if you open untrusted projects."],
+".gdbinit":["A file of GDB commands that runs at startup.","To keep project settings."],
+"~/.gdbinit":["Your personal GDB startup file.","To keep the settings you always want."],
+"-g3":["Compiler option: full debug information, including macros.","For any build you plan to debug."],
+"-Og -g3":["Compiler options: light optimization with full debug information.","When -O0 is too slow or hides the bug."],
+"expressions":["The context section that shows pinned values.","Fill it with cwatch."],
+"Ctrl+X":["First key of GDB's full-screen shortcuts.","Press A next to switch the mode."],
+"A":["Second key, after Ctrl+X.","Switches full-screen mode on or off."],
+"Ctrl+R":["Searches your command history.","To find a command you typed before."],
+"Ctrl+C":["Pauses the running program and gives you the prompt.","When it is stuck or looping."],
+"Ctrl+Shift+D":["Shortcut in the decompiler that starts the connection.","Before di connect."],
+"%V":["Prints a value the way p would, even a whole structure.","In printf and dprintf."],
+"-l":["Option of watch: follow the memory address, not the variable name.","Almost always what you want."],
+"foo(bar(x))":["A nested call, where s enters bar first.","Skip bar to go straight to foo."],
+"@":["Prints several elements starting at an address.","For arrays reached through a pointer."],
+"/o":["Option of ptype: show offsets and sizes.","To check padding or match an offset."],
+"/d":["Format option: show the value in decimal.","For IDs and counts."],
+"^":["In a pattern, means the start of the line.","To match only at the beginning."],
+"|":["At the start of a core pattern, sends the dump to a program.","Then look for the dump with coredumpctl or apport."],
+"abort_on_error":["AddressSanitizer option: abort when an error is found.","So GDB stops there."],
+"-h":["rr option for chaos mode: shuffles thread scheduling.","To make rare bugs show up."],
+"on":["Always lock: only the current thread runs.","To control threads one by one."],
+"schedule-multiple":["Setting that lets all controlled processes run together.","With detach-on-fork off."],
+"DEBUG_HOLD":["The environment variable the example waits for.","Set it only when you want to attach."],
+"-nx":["GDB option: ignore all startup files.","For a fast, plain GDB."],
+"-errno":["The error code as a negative number.","-2 means error 2, ENOENT."],
+"server.debug":["File with the debug symbols removed from the server.","Keep one for each release."],
+"-s -S":["QEMU options: open a debug port and wait at startup.","To attach GDB from the first instruction."],
+"client ptr":["Runs the custom command defined above on a pointer.","Replace ptr with your variable."],
+"__stack_chk_fail":["The function called when stack protection finds damage.","The frame above it has the overflow."],
+"p $_exitcode":["Shows the exit code of the finished program.","To see if it ended normally."],
+"p $_exitsignal":["Shows which signal killed the program.","When it died without a message."],
+"strace":["Shows the system calls a program makes, and the signals it gets.","To see where it blocks, or to make a call fail on purpose."],
+"ltrace":["Shows the calls a program makes to shared libraries. -S adds system calls.","To see what it passes to functions such as malloc or strcpy."],
+"bpftrace":["Runs a small script in the kernel each time a chosen function is called.","To count or time calls on a busy server without stopping it."],
+"MALLOC_PERTURB_":["glibc: fills freed memory with this byte, and new memory with its opposite.","To expose use after free, and code that expects memory to be zero."],
+"MALLOC_CHECK_":["glibc: uses a slower malloc with extra checks. 3 stops the program on an error.","For a quick heap check without a rebuild."],
+"LD_PRELOAD":["Loads a library before all others, so its functions are used first.","Here, to add glibc's malloc checks."],
+"GLIBC_TUNABLES":["Changes glibc settings for one run. Separate several with a colon.","To turn on malloc checks, or to turn off the tcache."],
+"call|fn":["Runs a function in the stopped program. Like p, but prints nothing for a void function.","To use your own dump helper, or to flush output."],
+"pwninit":["Sets up a pwn challenge: finds the libc and loader, patches a copy to use them, downloads debug symbols, and writes a solve script.","At the start of a CTF challenge that ships its own libc."],
+"patchelf":["Edits an ELF's loader path and library search path.","To make a challenge binary load a provided ld and libc instead of your system's."],
+"ldd":["Shows the shared libraries a binary will load.","To confirm it now points at the challenge's libc and loader."],
+"python3":["Runs a Python one-liner from the shell.","Here, to build a payload with pwntools without writing a script file."],
+"seccomp-tools":["Dumps and disassembles a program's seccomp sandbox filter.","To see which syscalls a challenge allows or blocks."],
+"parse-seccomp":["pwndbg: reads a seccomp filter (struct sock_fprog) from the process's memory and prints its rules.","When the filter is installed at runtime and you have its address."],
+"sigreturn":["pwndbg: shows the signal frame at an address as the registers a sigreturn would restore.","For SROP: to check the fake frame you placed on the stack."],
+"grep":["Shell command that prints only the lines matching a pattern. -E allows | for or.","To pick a few lines out of a long file."],
+"uprobe":["bpftrace: fires when a function in a program or library starts. arg0 is its first argument.","To count calls or read arguments."],
+"uretprobe":["bpftrace: fires when the function returns. retval is its result.","To time a function or see what it returns."],
+"set unwindonsignal":["Decides what happens if a function you call from GDB crashes: go back to where you were, or stay in the crash.","Turn it on before you call your own functions. GDB 15 also names it unwind-on-signal."],
+"0xba":["The byte that fills new memory: 69 with every bit flipped.","A value like 0xbabababa was never initialized."],
+"0x45":["69 in hexadecimal, the byte that fills freed memory.","A value like 0x45454545 was read after free."],
+"tcache_count=0":["Turns off the tcache, malloc's fast per-thread store of small freed blocks.","The tcache skips the fill, so junk bytes need this."],
+"ctxt":["Context switches: how often the process gave up the CPU or lost it.","Read the file twice and compare the counts."],
+"/proc/PID/task":["One folder per thread, each with the same status, wchan, syscall and stack files.","When only one thread hangs."],
+"debuginfod-find":["Downloads a library's debug info or source from a debuginfod server, by path or build-id.","To cache symbols before going offline, or to read a library's source outside GDB."],
+"-f":["strace option: follow child processes and threads.","For any server that forks or uses threads."],
+"-k":["strace option: show the chain of calls behind each system call. Not in every build.","To find the code that makes a call."],
+"-o FILE":["strace option: write the log to a file.","To keep it apart from the program's own output."],
+"error=":["strace: the error the program gets, by name or number.","To test how it handles a failure."],
+"retval=":["strace: the result the program gets, although nothing was done.","To pretend that a call worked."],
+"when=":["strace: which calls to change. 3 is only the third, 3+ is the third and all later ones.","To let the program start normally first."],
+"system":["The glibc function that runs a shell command. A favourite ROP target.","When your chain calls it but crashes inside do_system."],
+"ret":["A gadget that is a single ret instruction. It pops 8 bytes and jumps there.","Put one before system to realign the stack."],
+"execve":["The system call that replaces the process with a new program.","Check the sandbox allows it before you aim for a shell."],
+"fmtstr_payload":["pwntools: builds the bytes that make a vulnerable printf write a value.","After you know the offset of your input on the stack."],
+"%p":["A printf directive that prints one stack value. Repeat it to walk the stack.","To find where your own input sits among the arguments."],
+"%N$p":["A printf directive that prints argument number N directly.","Once you know the offset, to read just that slot."],
+"echo":["Shell command that prints its arguments. It does not expand % directives.","To feed a probe string into a program's input."],
+};
+// Command formats: CAPITALS are your values, [ ] is optional, | means pick one
+const formats={
+"handle":"handle SIGNAL [stop|nostop] [print|noprint] [pass|nopass]",
+"set follow-fork-mode":"set follow-fork-mode parent|child",
+"set detach-on-fork":"set detach-on-fork on|off",
+"set schedule-multiple":"set schedule-multiple on|off",
+"set scheduler-locking":"set scheduler-locking off|on|step|replay",
+"set non-stop":"set non-stop on|off",
+"set step-mode":"set step-mode on|off",
+"set output-radix":"set output-radix 10|16|8",
+"set debuginfod":"set debuginfod enabled on|off|ask",
+"set emulate":"set emulate on|off",
+"set history":"set history save on|off, or size NUMBER|unlimited",
+"set logging":"set logging enabled on|off, or file NAME",
+"set show-tips":"set show-tips on|off",
+"set disable-colors":"set disable-colors on|off",
+"set disable-randomization":"set disable-randomization on|off",
+"set context-sections":"set context-sections [regs] [disasm] [code] [stack] [backtrace] [expressions] [threads]",
+"set context-code-lines":"set context-code-lines NUMBER",
+"set inferior-tty":"set inferior-tty TERMINAL",
+"set var":"set var NAME = VALUE",
+"p":"p [/FORMAT] [-OPTION --] EXPRESSION",
+"b":"b [PLACE] [thread N] [if CONDITION]",
+"tbreak":"tbreak PLACE [if CONDITION]",
+"rbreak":"rbreak PATTERN",
+"breakrva":"breakrva OFFSET [MODULE]",
+"ignore":"ignore BREAKPOINT COUNT",
+"condition":"condition BREAKPOINT [EXPRESSION]",
+"dprintf":"dprintf PLACE,\"TEXT\",VALUE,...",
+"commands":"commands [BREAKPOINT] ... end",
+"watch":"watch [-l] EXPRESSION [if CONDITION]",
+"rwatch":"rwatch [-l] EXPRESSION",
+"awatch":"awatch [-l] EXPRESSION",
+"catch syscall":"catch syscall [NAME|NUMBER ...]",
+"stepsyscall":"stepsyscall [-c CONDITION] [NAME]",
+"save breakpoints":"save breakpoints FILE",
+"source":"source FILE",
+"bt":"bt [full] [COUNT]",
+"run":"run [ARGUMENTS]",
+"start":"start [ARGUMENTS]",
+"continue":"continue [COUNT]",
+"c":"c [COUNT]",
+"n":"n [COUNT]",
+"s":"s [COUNT]",
+"ni":"ni [COUNT]",
+"si":"si [COUNT]",
+"until":"until [PLACE]",
+"nextcall":"nextcall [NAME]",
+"xuntil":"xuntil PLACE",
+"stepuntilasm":"stepuntilasm INSTRUCTION [OPERANDS]",
+"skip":"skip [-function NAME] [-file FILE] [-gfile PATTERN]",
+"skip function":"skip function [NAME]",
+"return":"return [VALUE]",
+"jump":"jump PLACE",
+"patch":"patch ADDRESS 'INSTRUCTIONS'",
+"ptype":"ptype [/o] TYPE|EXPRESSION",
+"dt":"dt \"TYPE\" [ADDRESS]",
+"macro":"macro expand EXPRESSION",
+"plist":"plist FIRST NEXT_FIELD [-f FIELD] [-c COUNT]",
+"x/16xb":"x/[COUNT][FORMAT][SIZE] ADDRESS",
+"x/8gx":"x/[COUNT][FORMAT][SIZE] ADDRESS",
+"x/-8gx":"x/[COUNT][FORMAT][SIZE] ADDRESS",
+"hexdump":"hexdump [ADDRESS] [COUNT]",
+"telescope":"telescope [-r] [-f] [ADDRESS] [COUNT]",
+"xinfo":"xinfo [ADDRESS]",
+"hi":"hi [-v] ADDRESS",
+"search":"search [-t string|bytes|asm] [-4|-8|-p] [-w] [--save|--next] VALUE [REGION]",
+"pipe":"pipe COMMAND | SHELL_COMMAND",
+"dump binary":"dump binary memory FILE START END",
+"restore":"restore FILE [binary] OFFSET",
+"f":"f [NUMBER]",
+"up":"up [COUNT]",
+"cyclic":"cyclic LENGTH, or cyclic -l VALUE, or cyclic -d",
+"ulimit":"ulimit -c unlimited|0|SIZE",
+"gcore":"gcore PID in the shell, gcore [FILE] in GDB",
+"coredumpctl debug":"coredumpctl debug [NAME|PID]",
+"coredumpctl dump":"coredumpctl dump [NAME|PID] -o FILE",
+"malloc-chunk":"malloc-chunk [-v] [-f] [-n COUNT] ADDRESS",
+"track-heap enable":"track-heap enable [--where]",
+"target remote":"target remote [HOST]:PORT, or | COMMAND",
+"monitor leak_check":"monitor leak_check summary|full [reachable] [any]",
+"rr record":"rr record [-h] PROGRAM [ARGUMENTS]",
+"rr replay":"rr replay [-p PID|-f PID] [RECORDING]",
+"restart":"restart NUMBER",
+"info threads":"info threads [-running|-stopped] [NUMBERS]",
+"thread":"thread [NUMBER]",
+"thread apply":"thread apply all|NUMBERS [-s|-q] COMMAND",
+"thread find":"thread find NAME|ID",
+"thread name":"thread name [NAME]",
+"interrupt":"interrupt [-a]",
+"inferior":"inferior NUMBER",
+"errno":"errno [NUMBER]",
+"hijack-fd":"hijack-fd FD FILE|tcp://HOST:PORT",
+"gdbserver":"gdbserver [--once] HOST:PORT PROGRAM|--attach PID",
+"nearpc":"nearpc [-f] [-r LINES] [ADDRESS] [LINES]",
+"disassemble":"disassemble [/s|/r|/m] [FUNCTION]",
+"piebase":"piebase [OFFSET] [MODULE]",
+"cymbol file":"cymbol file [--force] PATH",
+"comm":"comm [--addr ADDRESS] \"TEXT\"",
+"di install":"di install ida|binja|ghidra|angr",
+"got":"got [-r] [-a] [NAME]",
+"gdb":"gdb [-nx] [-p PID] [-x FILE] [-batch] [--args] PROGRAM [ARGUMENTS|CORE]",
+"pwndbg":"pwndbg [-p PID] [--args] PROGRAM [ARGUMENTS|CORE]",
+"attachp":"attachp [--retry] [-e] NAME|PID",
+"cwatch":"cwatch [eval|execute] EXPRESSION",
+"cwatch execute":"cwatch [eval|execute] EXPRESSION",
+"cunwatch":"cunwatch NUMBER",
+"ctxsearch":"ctxsearch TEXT [SECTION]",
+"focus":"focus cmd|src|asm|regs|next|prev",
+"tui":"tui enable|disable",
+"contextoutput":"contextoutput SECTION TERMINAL true|false",
+"p2p":"p2p REGION [REGION ...]",
+"leakfind":"leakfind [ADDRESS] [--page_name=NAME] [--max_offset=N]",
+"probeleak":"probeleak [ADDRESS] [COUNT]",
+"rop":"rop [--grep TEXT]",
+"mprotect":"mprotect ADDRESS LENGTH PERMISSIONS",
+"ai":"ai [-c COMMAND] QUESTION",
+"define":"define NAME ... end",
+"strip":"strip [-g] FILE",
+"strace":"strace [-f] [-tt] [-T] [-c] [-yy] [-e trace=CALLS|inject=CALLS:ACTION] PROGRAM|-p PID",
+"ltrace":"ltrace [-f] [-S] [-e FUNCTIONS] PROGRAM|-p PID",
+"bpftrace":"bpftrace -l 'PROBE', or -e 'PROBE [/FILTER/] { ACTION }'",
+"MALLOC_PERTURB_":"MALLOC_PERTURB_=1-255 PROGRAM",
+"MALLOC_CHECK_":"MALLOC_CHECK_=0|1|2|3 PROGRAM",
+"LD_PRELOAD":"LD_PRELOAD=LIBRARY PROGRAM",
+"GLIBC_TUNABLES":"GLIBC_TUNABLES=NAME=VALUE[:NAME=VALUE ...] PROGRAM",
+"call|fn":"call [(TYPE)]FUNCTION(ARGUMENTS)",
+"pwninit":"pwninit [--bin B] [--libc L] [--ld LD] [--template-path P]",
+"patchelf":"patchelf --set-interpreter ./ld-*.so --set-rpath DIR ./binary",
+"python3":"python3 -c 'CODE'",
+"seccomp-tools":"seccomp-tools dump [-c 'CMD'] [EXEC]",
+"parse-seccomp":"parse-seccomp ADDRESS",
+"sigreturn":"sigreturn [-a] [-p] [ADDRESS]",
+"grep":"grep [-E] PATTERN FILE",
+"uprobe":"uprobe:BINARY:FUNCTION [/FILTER/] { ACTION }",
+"uretprobe":"uretprobe:BINARY:FUNCTION [/FILTER/] { ACTION }",
+"set unwindonsignal":"set unwindonsignal on|off",
+"echo":"echo 'TEXT' | PROGRAM",
+"debuginfod-find":"debuginfod-find debuginfo|source|executable PATH|BUILDID [SOURCEFILE]",
+};
+const has=k=>Object.hasOwn(tips,k);
+for(const e of document.querySelectorAll('#main .k')){
+ if(e.dataset.tip)continue;
+ if(e.textContent==='call'&&!/^\s*:/.test(e.nextSibling?.textContent||'')){e.dataset.tip='call|fn';continue}
+ const t=e.textContent,n=e.nextSibling?.textContent===' '&&e.nextElementSibling?.className==='k'?e.nextElementSibling:null;
+ const two=n&&t+' '+n.textContent;
+ if(two&&has(two))e.dataset.tip=n.dataset.tip=two;
+ else if(has(t))e.dataset.tip=t;
+}
+// Options show the popup of the command they belong to
+for(const e of document.querySelectorAll('#main .f')){
+ let p=e.previousSibling;
+ while(p&&!p.dataset?.tip&&!p.textContent.includes('\n'))p=p.previousSibling;
+ if(p?.dataset?.tip&&formats[p.dataset.tip])e.dataset.tip=p.dataset.tip;
+}
+for(const e of document.querySelectorAll('#main p code,#sym code')){
+ const t=e.textContent,w=t.split(' ');
+ const k=t.startsWith('thread apply all bt full')?'bt full':[t,w.slice(0,2).join(' '),w[0]].find(has);
+ if(k)e.dataset.tip=k;
+}
+const tip=$('tip');let cur=null;
+const hide=()=>{tip.hidden=true;cur=null};
+const show=e=>{const k=e.dataset.tip,b=document.createElement('b'),s=document.createElement('span');
+ cur=e;b.textContent=k.split('|')[0];s.textContent=tips[k][1];tip.replaceChildren(b,tips[k][0],s);
+ if(formats[k]){const f=document.createElement('code');f.textContent=formats[k];tip.append(f)}tip.hidden=false;
+ const r=e.getClientRects()[0],w=tip.offsetWidth,q=tip.offsetHeight;
+ tip.style.left=Math.max(12,Math.min(r.left,document.documentElement.clientWidth-w-12))+'px';
+ tip.style.top=(r.top-q-8>8?r.top-q-8:r.bottom+8)+'px'};
+document.addEventListener('pointerover',e=>{if(e.pointerType==='touch')return;const t=e.target.closest?.('[data-tip]');t?t!==cur&&show(t):hide()});
+document.addEventListener('click',e=>{const t=e.target.closest?.('[data-tip]');t?show(t):hide()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()});
+addEventListener('scroll',hide,{capture:true,passive:true});
+
+const filter=()=>{const w=$('find').value.toLowerCase().split(/\s+/).filter(Boolean);let n=0;
+ for(const s of document.querySelectorAll('main section')){let k=0;
+  for(const t of s.querySelectorAll('.t')){const x=t.textContent.toLowerCase(),ok=w.every(q=>x.includes(q));t.hidden=!ok;if(ok)k++}
+  s.hidden=!k;n+=k}
+ $('symptoms').hidden=w.length>0;
+ $('hits').textContent=w.length?(n?n+(n===1?' technique':' techniques'):'Nothing found. Try one shorter word.'):''};
+$('find').oninput=()=>{filter();if($('main').getBoundingClientRect().top<0)$('main').scrollIntoView()};
+$('links').onclick=()=>{$('find').value='';filter()};
+
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({q:$('find').value,on:[...on]}));
+const start=d=>{if(Array.isArray(d?.on))on=new Set(d.on);if(d?.q)$('find').value=d.q;draw();filter()};
+draw();
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body></html>
